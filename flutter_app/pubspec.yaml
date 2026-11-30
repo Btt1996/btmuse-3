@@ -22,7 +22,7 @@ dependencies:
   just_audio: ^0.9.42
   audio_service: ^0.18.15
   audio_session: ^0.1.21
-  file_picker: ^8.1.4
+  file_picker: ^10.3.0
   record: ^6.0.0
   shared_preferences: ^2.3.3
   flutter_secure_storage: ^9.2.2

@@ -24,19 +24,9 @@ subprojects {
 // API 36+ (':file_picker:checkReleaseAarMetadata' failure). Force every
 // Android subproject (app + plugins) to compileSdk 36.
 subprojects {
-    afterEvaluate { project ->
-        val androidExtension = project.extensions.findByName("android")
-        if (androidExtension != null) {
-            try {
-                androidExtension.javaClass
-                    .getMethod("setCompileSdkVersion", Integer::class.java)
-                    .invoke(androidExtension, 36)
-            } catch (ignored: NoSuchMethodException) {
-                androidExtension.javaClass
-                    .getMethod("setCompileSdk", Integer::class.java)
-                    .invoke(androidExtension, 36)
-            }
-        }
+    afterEvaluate {
+        val androidExt = extensions.findByType(com.android.build.gradle.BaseExtension::class.java)
+        androidExt?.compileSdkVersion(36)
     }
 }
 

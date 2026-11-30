@@ -19,14 +19,21 @@ subprojects {
     project.evaluationDependsOn(":app")
 }
 
-// file_picker 8.3.7 hardcodes compileSdk 34 in its own build.gradle, while
+// file_picker hardcodes compileSdk 34 in its own build.gradle, while
 // flutter_plugin_android_lifecycle requires consumers to compile against
-// API 36+ (':file_picker:checkReleaseAarMetadata' failure). Force every
-// Android subproject (app + plugins) to compileSdk 36.
+// API 36+ (':file_picker:checkReleaseAarMetadata' failure, run 46350907080).
+// Set compileSdk 36 when each Android plugin is applied (before that project
+// finishes evaluating) — afterEvaluate is illegal on AGP 9 (run 46354137086).
 subprojects {
-    afterEvaluate {
-        val androidExt = extensions.findByType(com.android.build.gradle.BaseExtension::class.java)
-        androidExt?.compileSdkVersion(36)
+    pluginManager.withPlugin("com.android.library") {
+        extensions.configure<com.android.build.gradle.BaseExtension> {
+            compileSdkVersion(36)
+        }
+    }
+    pluginManager.withPlugin("com.android.application") {
+        extensions.configure<com.android.build.gradle.BaseExtension> {
+            compileSdkVersion(36)
+        }
     }
 }
 

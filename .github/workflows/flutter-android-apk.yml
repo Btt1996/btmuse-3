@@ -80,3 +80,39 @@ jobs:
           name: btmu-3.0.5-android-apk
           path: flutter_app/btmu-3.0.5-android.apk
           if-no-files-found: error
+
+  emulator-render-test:
+    name: Emulator launch and render test (API 30)
+    needs: analyze-test-and-apk
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: btmu-3.0.5-android-apk
+      - name: Install Pillow
+        run: python3 -m pip install --quiet pillow
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run emulator render test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash flutter_app/ci/verify_render.sh
+      - name: Upload verification artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: btmu-render-verification
+          path: verify/
+          if-no-files-found: warn

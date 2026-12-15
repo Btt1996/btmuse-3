@@ -1,5 +1,8 @@
 package com.ahmed.btmu
 
-import io.flutter.embedding.android.FlutterActivity
+import com.ryanheise.audioservice.AudioServiceActivity
 
-class MainActivity : FlutterActivity()
+// audio_service requires AudioServiceActivity: with a plain FlutterActivity
+// AudioService.init() throws a PlatformException (wrong Activity / engine),
+// which used to kill main() before runApp() and leave a white screen.
+class MainActivity : AudioServiceActivity()

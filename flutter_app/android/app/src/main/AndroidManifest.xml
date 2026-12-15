@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- Microphone for X1 identification (record plugin) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Media playback notification on Android 13+ (audio_service) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
         android:label="Btmus"
         android:name="${applicationName}"

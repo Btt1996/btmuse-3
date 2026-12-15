@@ -1,7 +1,7 @@
 name: btmu
 description: "Btmus 3.0.5 — Offline-first iOS audio player, X1 identification, X2 acquisition, Telegram sync & Smart Remix."
 publish_to: "none"
-version: 3.0.5+31
+version: 3.0.5+32
 
 environment:
   sdk: ">=3.4.0 <4.0.0"

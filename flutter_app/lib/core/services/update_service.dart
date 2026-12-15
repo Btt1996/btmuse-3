@@ -28,10 +28,10 @@ import 'package:dio/dio.dart';
 ///   rate-limited per IP; a 403 therefore surfaces as an error naming
 ///   the rate limit instead of a fake "up to date".
 class UpdateService {
-  /// Display version shown in Settings ("Version 3.0.5") and in the Home
-  /// header badge. Must stay in step with `pubspec.yaml` (`3.0.5+31`)
+  /// Display version shown in Settings ("Version 3.1.0") and in the Home
+  /// header badge. Must stay in step with `pubspec.yaml` (`3.1.0+33`)
   /// and `settings_screen.dart`.
-  static const String currentVersion = '3.0.5';
+  static const String currentVersion = '3.1.0';
 
   static const String releasesApiUrl =
       'https://api.github.com/repos/Btt1996/btmuse-3/releases/latest';
@@ -55,7 +55,7 @@ class UpdateService {
     // are applied even when a Dio is injected (tests inject a stubbed
     // Dio and still prove the headers are sent).
     _dio.options.headers['Accept'] = 'application/vnd.github+json';
-    _dio.options.headers['User-Agent'] = 'BttMusic/3.0.5 (iOS; Flutter)';
+    _dio.options.headers['User-Agent'] = 'BttMusic/3.1.0 (iOS; Flutter)';
   }
 
   /// One update check against the GitHub releases API. Never throws:
@@ -118,7 +118,7 @@ class UpdateService {
         status: UpdateCheckStatus.noReleases,
         currentVersion: currentVersion,
         errorMessage:
-            'No releases have been published for Btmus 3.0.5 yet. '
+            'No releases have been published for Btmus yet. '
             'You are running $currentVersion.',
         checkedAt: DateTime.now(),
       );

@@ -2,7 +2,7 @@
 # Launch Btmus on the emulator and prove it renders (not the white page).
 set -u
 mkdir -p verify
-APK=$(find . -name 'btmu-3.0.5-android.apk' | head -1)
+APK=$(find . -name 'btmu-*-android.apk' | head -1)
 echo "APK=$APK"
 adb wait-for-device
 adb install -r "$APK" | tee verify/install.txt

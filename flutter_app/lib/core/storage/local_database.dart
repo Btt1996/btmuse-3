@@ -37,11 +37,18 @@ class LocalDatabase {
   /// (nullable column + index); rows imported before v5 keep NULL and
   /// fall back to SHA-256 dedup, because a `file_unique_id` cannot be
   /// derived from the audio file after the fact.
-  static const int schemaVersion = 5;
+  /// v6: added `videos` (Btmus 3.1 video room). Videos live in their
+  /// own table and their own `btmu_video/` folder, deliberately never
+  /// in `tracks`: the audio queue, X1 fingerprints, backup and
+  /// Telegram all assume a track is audio. Purely additive (one new
+  /// table + two indexes); every existing table and row is untouched,
+  /// so a v5 library upgrades without losing anything.
+  static const int schemaVersion = 6;
 
   Database? _db;
   Directory? _audioDir;
   Directory? _artworkDir;
+  Directory? _videoDir;
 
   Future<Database> get database async {
     if (_db != null) return _db!;
@@ -49,9 +56,11 @@ class LocalDatabase {
     final dbPath = p.join(docsDir.path, 'btmu_library.db');
     _audioDir = Directory(p.join(docsDir.path, 'btmu_audio'));
     _artworkDir = Directory(p.join(docsDir.path, 'btmu_artwork'));
+    _videoDir = Directory(p.join(docsDir.path, 'btmu_video'));
 
     if (!await _audioDir!.exists()) await _audioDir!.create(recursive: true);
     if (!await _artworkDir!.exists()) await _artworkDir!.create(recursive: true);
+    if (!await _videoDir!.exists()) await _videoDir!.create(recursive: true);
 
     _db = await openDatabase(
       dbPath,
@@ -135,6 +144,7 @@ class LocalDatabase {
 
         await _createFingerprintTable(db);
         await _createQueueTables(db);
+        await _createVideosTable(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -151,6 +161,9 @@ class LocalDatabase {
         }
         if (oldVersion < 5) {
           await _ensureTelegramFileUniqueIdColumn(db);
+        }
+        if (oldVersion < 6) {
+          await _createVideosTable(db);
         }
       },
     );
@@ -299,6 +312,40 @@ class LocalDatabase {
     );
   }
 
+  /// Btmus 3.1 — the video room (schema v6).
+  ///
+  /// One row per imported video file, stored under `btmu_video/`.
+  /// `duration_ms` is nullable on purpose: the duration is only known
+  /// once the native player has opened the file, so a fresh import
+  /// honestly has no duration yet (NULL means "not opened yet", never
+  /// a fake 0). `sha256` is the duplicate key, mirroring `tracks`.
+  /// There is no foreign key anywhere: videos never join the audio
+  /// queue, playlists, fingerprints, backup or Telegram.
+  ///
+  /// All statements are `IF NOT EXISTS`, so the v5 -> v6 `onUpgrade`
+  /// and a fresh v6 `onCreate` converge on the same schema, and a
+  /// half-finished upgrade can safely re-run.
+  static Future<void> _createVideosTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS videos (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        local_file_path TEXT NOT NULL,
+        format TEXT NOT NULL,
+        file_size_bytes INTEGER NOT NULL DEFAULT 0,
+        sha256 TEXT NOT NULL,
+        duration_ms INTEGER,
+        added_at_ms INTEGER NOT NULL
+      );
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_videos_sha256 ON videos(sha256);',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_videos_added ON videos(added_at_ms DESC);',
+    );
+  }
+
   /// Low-level lookup of track rows by content hash. Returns every row
   /// with this exact hash (normally 0 or 1; more than 1 means duplicates
   /// imported before dedup was enforced). The repository layer
@@ -340,5 +387,13 @@ class LocalDatabase {
   Future<Directory> get artworkDirectory async {
     await database;
     return _artworkDir!;
+  }
+
+  /// The `btmu_video/` folder (schema v6), kept separate from
+  /// `btmu_audio/` so no audio scan, backup or cleanup can ever pick
+  /// a video up by accident.
+  Future<Directory> get videoDirectory async {
+    await database;
+    return _videoDir!;
   }
 }

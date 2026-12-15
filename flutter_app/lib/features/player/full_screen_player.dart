@@ -223,8 +223,7 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
               Positioned.fill(
                 child: IgnorePointer(
                   child: ColoredBox(
-                    color:
-                        Colors.black.withValues(alpha: 0.45 * dragProgress),
+                    color: Colors.black.withValues(alpha: 0.45 * dragProgress),
                   ),
                 ),
               ),
@@ -246,31 +245,12 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                       borderRadius: BorderRadius.vertical(
                         top: Radius.circular(28.0 + 8.0 * dragProgress),
                       ),
-                      child: Stack(
-                        children: [
-                          // Premium gradient wash: soft violet (top-left)
-                          // and pink (bottom-right) fields behind the
-                          // content. RadialGradient falloff reads as a
-                          // blur with no extra packages and no blur pass.
-                          Positioned(
-                            top: -110,
-                            left: -110,
-                            child: IgnorePointer(
-                              child: _washBlob(BttColors.accentViolet),
-                            ),
-                          ),
-                          Positioned(
-                            bottom: -130,
-                            right: -110,
-                            child: IgnorePointer(
-                              child: _washBlob(BttColors.accentPink),
-                            ),
-                          ),
-                          SafeArea(
-                            top: false,
-                            child: child!,
-                          ),
-                        ],
+                      // 3.1: the gradient wash is gone. Flat matte ground;
+                      // the BT gradient survives only as jewelry — the
+                      // progress line Sharbon sits on.
+                      child: SafeArea(
+                        top: false,
+                        child: child!,
                       ),
                     ),
                   ),
@@ -298,11 +278,14 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
               final totalSeconds = track.durationSeconds > 0
                   ? track.durationSeconds
                   : (handler.mediaItem.value?.duration?.inSeconds ?? 180);
-              final maxMs = (totalSeconds * 1000).toDouble().clamp(1000.0, 36000000.0);
-              final currentMs = position.inMilliseconds.toDouble().clamp(0.0, maxMs);
+              final maxMs =
+                  (totalSeconds * 1000).toDouble().clamp(1000.0, 36000000.0);
+              final currentMs =
+                  position.inMilliseconds.toDouble().clamp(0.0, maxMs);
 
               return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
                 child: Column(
                   children: [
                     _buildDismissDetector(
@@ -322,25 +305,60 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               IconButton(
-                                icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 30),
+                                icon: const Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 30),
                                 onPressed: () => Navigator.of(context).pop(),
                               ),
-                              Text(
-                                'NOW PLAYING',
-                                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                                      letterSpacing: 1.4,
-                                      color: BttColors.textSecondary,
+                              Expanded(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      'NOW PLAYING',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelSmall
+                                          ?.copyWith(
+                                            letterSpacing: 2.6,
+                                            color: BttColors.textSecondary,
+                                          ),
                                     ),
+                                    if (handler.queueSourceLabel != null &&
+                                        handler.queueSourceLabel!.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 3),
+                                        child: Text(
+                                          handler.queueSourceLabel!
+                                              .toUpperCase(),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .labelSmall
+                                              ?.copyWith(
+                                                letterSpacing: 2,
+                                                color: BttColors.textMuted,
+                                              ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
                               ),
                               IconButton(
                                 icon: Icon(
-                                  track.isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                                  color: track.isFavorite ? BttColors.accentMagenta : BttColors.textSecondary,
+                                  track.isFavorite
+                                      ? Icons.favorite_rounded
+                                      : Icons.favorite_border_rounded,
+                                  color: track.isFavorite
+                                      ? BttColors.accentMagenta
+                                      : BttColors.textSecondary,
                                 ),
                                 onPressed: () async {
                                   await ref
                                       .read(libraryRepositoryProvider)
-                                      .toggleFavorite(track.id, !track.isFavorite);
+                                      .toggleFavorite(
+                                          track.id, !track.isFavorite);
                                   ref.invalidate(libraryTracksProvider);
                                 },
                               ),
@@ -368,7 +386,14 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                                   track.title,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.displayMedium,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .displayMedium
+                                      ?.copyWith(
+                                        fontSize: 30,
+                                        letterSpacing: -0.8,
+                                        fontWeight: FontWeight.w800,
+                                      ),
                                 ),
                               ),
                               const SizedBox(height: 4),
@@ -378,51 +403,66 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                                   '${track.artist}  ·  ${track.album}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 15),
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodyMedium
+                                      ?.copyWith(fontSize: 15),
                                 ),
                               ),
                               const SizedBox(height: 18),
-                              _buildSeekSection(context, handler, position, maxMs, currentMs, playing),
+                              _buildSeekSection(context, handler, position,
+                                  maxMs, currentMs, playing),
                               const SizedBox(height: 14),
                               _buildTransportRow(handler, playing),
                               const SizedBox(height: 18),
+                              Divider(color: BttColors.borderSubtle, height: 1),
+                              const SizedBox(height: 6),
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceEvenly,
                                 children: [
                                   TextButton.icon(
                                     onPressed: () {
                                       Navigator.of(context).push(
                                         BttPageRoute<void>(
-                                          builder: (_) => const AudioSettingsScreen(),
+                                          builder: (_) =>
+                                              const AudioSettingsScreen(),
                                         ),
                                       );
                                     },
-                                    icon: Icon(Icons.graphic_eq_rounded, color: BttColors.accentViolet),
+                                    icon: Icon(Icons.graphic_eq_rounded,
+                                        color: BttColors.textSecondary),
                                     label: Text(
                                       'Boost ${audioSettings.boostPercent}%',
-                                      style: TextStyle(color: BttColors.textPrimary),
+                                      style: TextStyle(
+                                          color: BttColors.textPrimary),
                                     ),
                                   ),
                                   TextButton.icon(
                                     onPressed: () {
                                       Navigator.of(context).push(
                                         BttPageRoute<void>(
-                                          builder: (_) => const SmartRemixScreen(),
+                                          builder: (_) =>
+                                              const SmartRemixScreen(),
                                         ),
                                       );
                                     },
-                                    icon: Icon(Icons.auto_awesome_rounded, color: BttColors.accentPink),
+                                    icon: Icon(Icons.auto_awesome_outlined,
+                                        color: BttColors.textSecondary),
                                     label: Text(
                                       'Smart Remix',
-                                      style: TextStyle(color: BttColors.textPrimary),
+                                      style: TextStyle(
+                                          color: BttColors.textPrimary),
                                     ),
                                   ),
                                   TextButton.icon(
                                     onPressed: () => showUpNextSheet(context),
-                                    icon: Icon(Icons.queue_music_rounded, color: BttColors.accentMagenta),
+                                    icon: Icon(Icons.queue_music_rounded,
+                                        color: BttColors.textSecondary),
                                     label: Text(
                                       'Up Next',
-                                      style: TextStyle(color: BttColors.textPrimary),
+                                      style: TextStyle(
+                                          color: BttColors.textPrimary),
                                     ),
                                   ),
                                 ],
@@ -446,7 +486,8 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                           duration: Duration(seconds: totalSeconds),
                           onSeek: (target) => handler.seek(target),
                           lyricsService: _lyricsService,
-                          onClose: () => setState(() => _tab = _PlayerTab.player),
+                          onClose: () =>
+                              setState(() => _tab = _PlayerTab.player),
                         ),
                       ),
                       _buildDismissDetector(
@@ -454,7 +495,8 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             const SizedBox(height: 14),
-                            _buildSeekSection(context, handler, position, maxMs, currentMs, playing),
+                            _buildSeekSection(context, handler, position, maxMs,
+                                currentMs, playing),
                             const SizedBox(height: 14),
                             _buildTransportRow(handler, playing),
                             const SizedBox(height: 10),
@@ -468,24 +510,6 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
             },
           );
         },
-      ),
-    );
-  }
-
-  /// Soft color field for the premium background wash: a 280 px circle
-  /// fading from the accent at low opacity to transparent.
-  static Widget _washBlob(Color color) {
-    return Container(
-      width: 280,
-      height: 280,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: RadialGradient(
-          colors: [
-            color.withValues(alpha: 0.20),
-            color.withValues(alpha: 0.0),
-          ],
-        ),
       ),
     );
   }
@@ -574,9 +598,7 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 8),
           decoration: BoxDecoration(
-            color: selected
-                ? BttColors.accentPink.withValues(alpha: 0.18)
-                : Colors.transparent,
+            color: selected ? BttColors.bgCardHighlight : Colors.transparent,
             borderRadius: BorderRadius.circular(999),
           ),
           child: Row(
@@ -585,7 +607,8 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
               Icon(
                 icon,
                 size: 16,
-                color: selected ? BttColors.accentPink : BttColors.textSecondary,
+                color:
+                    selected ? BttColors.textPrimary : BttColors.textSecondary,
               ),
               const SizedBox(width: 6),
               Text(
@@ -593,7 +616,9 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected ? BttColors.accentPink : BttColors.textSecondary,
+                  color: selected
+                      ? BttColors.textPrimary
+                      : BttColors.textSecondary,
                 ),
               ),
             ],
@@ -660,7 +685,8 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                     value: currentMs,
                     min: 0.0,
                     max: maxMs,
-                    onChanged: (v) => handler.seek(Duration(milliseconds: v.round())),
+                    onChanged: (v) =>
+                        handler.seek(Duration(milliseconds: v.round())),
                   ),
                 ),
               ],
@@ -705,24 +731,26 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
             handler.skipToPrevious();
           },
         ),
+        // 3.1: one solid ivory disc (the theme's textPrimary, so Mono
+        // and Aurora keep theirs), dark glyph, no coloured glow.
         Container(
-          width: 68,
-          height: 68,
+          width: 72,
+          height: 72,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            gradient: BttColors.accentGradient,
-            boxShadow: [
+            color: BttColors.textPrimary,
+            boxShadow: const [
               BoxShadow(
-                color: BttColors.accentPink.withValues(alpha: 0.35),
+                color: Color(0x66000000),
                 blurRadius: 24,
-                offset: const Offset(0, 8),
+                offset: Offset(0, 8),
               ),
             ],
           ),
           child: IconButton(
             icon: Icon(
               playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              color: Colors.white,
+              color: BttColors.bgObsidian,
               size: 36,
             ),
             onPressed: () {

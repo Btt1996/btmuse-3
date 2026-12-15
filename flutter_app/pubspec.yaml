@@ -1,7 +1,7 @@
 name: btmu
-description: "Btmus 3.0.5 — Offline-first iOS audio player, X1 identification, X2 acquisition, Telegram sync & Smart Remix."
+description: "Btmus 3.1 — Offline-first iOS audio player, X1 identification, X2 acquisition, Telegram sync & Smart Remix."
 publish_to: "none"
-version: 3.0.5+32
+version: 3.1.0+33
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -26,6 +26,8 @@ dependencies:
   record: ^6.0.0
   shared_preferences: ^2.3.3
   flutter_secure_storage: ^9.2.2
+  bonsoir: ^7.1.5
+  video_player: ^2.14.1
 
 dev_dependencies:
   flutter_test:

@@ -1,6 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Networking (X2 providers, Telegram sync, update checks) -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Btmus Connect: NSD discovery on the same Wi-Fi (bonsoir holds the
+         MulticastLock, required on Android 11; its plugin manifest also
+         declares CHANGE_WIFI_MULTICAST_STATE, kept explicit here) -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- Background audio playback (audio_service / just_audio) -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

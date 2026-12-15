@@ -9,8 +9,30 @@ import 'package:btmu/data/models/track.dart';
 import 'package:btmu/features/player/full_screen_player.dart';
 import 'package:btmu/features/player/sharbon_cursor.dart';
 
+/// Playback progress 0..1, one calculation for the mini-player strip
+/// and the folding bar's circle arc (3.1) — same duration fallback as
+/// the fullscreen player, so the two never disagree.
+double btmusPlaybackProgress({
+  required Track track,
+  required PlaybackState? state,
+  Duration? mediaDuration,
+}) {
+  final position = state?.updatePosition ?? Duration.zero;
+  final totalSeconds = track.durationSeconds > 0
+      ? track.durationSeconds
+      : (mediaDuration?.inSeconds ?? 180);
+  final maxMs = (totalSeconds * 1000).toDouble().clamp(1000.0, 36000000.0);
+  return position.inMilliseconds.toDouble().clamp(0.0, maxMs) / maxMs;
+}
+
 class MiniPlayer extends ConsumerWidget {
-  const MiniPlayer({super.key});
+  /// Shell hooks (3.1): hold the folding bar open while the player sheet
+  /// is up, so the Hero artwork lands on a visible mini-player. Null on
+  /// pushed routes, where there is no folding bar.
+  final VoidCallback? onPlayerOpened;
+  final VoidCallback? onPlayerClosed;
+
+  const MiniPlayer({super.key, this.onPlayerOpened, this.onPlayerClosed});
 
   /// Same flight shuttle as FullScreenPlayer: renders the artwork without
   /// any of the sheet's clipping, and morphs the corner radius 10 (mini)
@@ -57,20 +79,15 @@ class MiniPlayer extends ConsumerWidget {
           builder: (context, stateSnap) {
             final state = stateSnap.data;
             final playing = state?.playing ?? false;
-            // Gradient micro-scrubber progress (same duration fallback
-            // as the fullscreen player).
-            final position = state?.updatePosition ?? Duration.zero;
-            final totalSeconds = track.durationSeconds > 0
-                ? track.durationSeconds
-                : (handler.mediaItem.value?.duration?.inSeconds ?? 180);
-            final maxMs =
-                (totalSeconds * 1000).toDouble().clamp(1000.0, 36000000.0);
-            final progress = maxMs > 0
-                ? (position.inMilliseconds.toDouble().clamp(0.0, maxMs) / maxMs)
-                : 0.0;
+            final progress = btmusPlaybackProgress(
+              track: track,
+              state: state,
+              mediaDuration: handler.mediaItem.value?.duration,
+            );
 
             return GestureDetector(
               onTap: () {
+                onPlayerOpened?.call();
                 showModalBottomSheet<void>(
                   context: context,
                   isScrollControlled: true,
@@ -80,14 +97,16 @@ class MiniPlayer extends ConsumerWidget {
                   // must not double-handle it.
                   enableDrag: false,
                   builder: (_) => const FullScreenPlayer(),
-                );
+                ).whenComplete(() => onPlayerClosed?.call());
               },
               child: Container(
-                margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
-                  color: BttColors.bgCardHighlight,
-                  borderRadius: BorderRadius.circular(18),
+                  color: BttColors.bgElevated,
+                  borderRadius:
+                      BorderRadius.circular(BttColors.tokens.cardRadius),
                   border: Border.all(color: BttColors.borderStrong),
                   boxShadow: const [
                     BoxShadow(
@@ -122,54 +141,52 @@ class MiniPlayer extends ConsumerWidget {
                                 track.title,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.titleMedium?.copyWith(fontSize: 14.5),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleMedium
+                                    ?.copyWith(fontSize: 14.5),
                               ),
                               Text(
                                 track.artist,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 12.5),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodyMedium
+                                    ?.copyWith(fontSize: 12.5),
                               ),
                             ],
                           ),
                         ),
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: BttColors.accentGradient,
-                            boxShadow: [
-                              const BoxShadow(
-                                color: const Color(0x59F70E42),
-                                blurRadius: 12,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
+                        // 3.1 restraint: no gradient disc, no glow. A
+                        // plain ivory glyph; the gradient lives only in
+                        // the progress line under Sharbon.
+                        IconButton(
+                          constraints:
+                              const BoxConstraints(minWidth: 44, minHeight: 44),
+                          padding: EdgeInsets.zero,
+                          icon: Icon(
+                            playing
+                                ? Icons.pause_rounded
+                                : Icons.play_arrow_rounded,
+                            color: BttColors.textPrimary,
+                            size: 26,
                           ),
-                          child: IconButton(
-                            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-                            padding: EdgeInsets.zero,
-                            icon: Icon(
-                              playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                              color: Colors.white,
-                              size: 22,
-                            ),
-                            onPressed: () {
-                              HapticFeedback.lightImpact();
-                              if (playing) {
-                                handler.pause();
-                              } else {
-                                handler.play();
-                              }
-                            },
-                          ),
+                          onPressed: () {
+                            HapticFeedback.lightImpact();
+                            if (playing) {
+                              handler.pause();
+                            } else {
+                              handler.play();
+                            }
+                          },
                         ),
                         IconButton(
-                          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                          constraints:
+                              const BoxConstraints(minWidth: 44, minHeight: 44),
                           icon: Icon(
                             Icons.skip_next_rounded,
-                            color: BttColors.textSecondary,
+                            color: BttColors.textPrimary,
                             size: 26,
                           ),
                           onPressed: () {
@@ -205,7 +222,9 @@ class MiniPlayer extends ConsumerWidget {
                                   borderRadius: BorderRadius.circular(2),
                                   child: Stack(
                                     children: [
-                                      Container(height: 3, color: BttColors.borderStrong),
+                                      Container(
+                                          height: 3,
+                                          color: BttColors.borderStrong),
                                       FractionallySizedBox(
                                         alignment: Alignment.centerLeft,
                                         widthFactor: progress,

@@ -123,8 +123,10 @@ const BttThemeTokens signatureTokens = BttThemeTokens(
   ),
   glassSurface: Color(0x0FFFFFFF),
   success: Color(0xFF34D399),
-  textPrimary: Color(0xFFF8FAFC),
-  textSecondary: Color(0xFF94A3B8),
+  // 3.1 retune only: cool white → ivory, secondary a step quieter.
+  // Surfaces and the BT gradient are the shipped identity, unchanged.
+  textPrimary: Color(0xFFF4F1EA),
+  textSecondary: Color(0xFF98A1B1),
   textMuted: Color(0xFF64748B),
   danger: Color(0xFFEF4444),
   warning: Color(0xFFF59E0B),

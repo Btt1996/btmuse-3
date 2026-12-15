@@ -68,4 +68,26 @@ class BttMotion {
 
   /// Easing for press-scale micro-interactions (snappy return).
   static const Curve microCurve = Curves.easeOut;
+
+  // -- Folding navigation bar (3.1) ----------------------------------------
+  // Ahmed's spec: scrolling shows the full pill, stopping folds it into
+  // one circle, tapping the circle brings the pill back. Same one easing
+  // family as everything else — no bounce, no overshoot.
+
+  /// Idle time after a scroll ends before the bar folds.
+  static const Duration foldIdleDelay = Duration(milliseconds: 900);
+
+  /// Grace after a tap-expand (or a tab choice) before folding again.
+  /// Longer than [foldIdleDelay] on purpose: the user just asked for the
+  /// bar, so it must stay long enough to choose a tab calmly.
+  static const Duration expandGraceDelay = Duration(seconds: 4);
+
+  /// Pill → circle.
+  static const Duration foldDuration = Duration(milliseconds: 320);
+
+  /// Circle → pill. Slightly quicker: opening is an answer, not an exit.
+  static const Duration expandDuration = Duration(milliseconds: 280);
+
+  /// Easing for the fold / expand.
+  static const Curve foldCurve = Curves.easeOutCubic;
 }

@@ -30,6 +30,12 @@
 	</array>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Btt Music (X1) uses your microphone to capture a brief audio sample for music recognition.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Btmus Connect finds your other phone on the same Wi-Fi so you can control its playback directly, phone to phone.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_btmus._tcp</string>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

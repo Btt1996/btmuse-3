@@ -1,8 +1,8 @@
-name: Btmus 3.0.5 Android Build & APK
+name: Btmus 3.1 Android Build & APK
 
 on:
   push:
-    branches: [ android/v3.0.5-apk ]
+    branches: [ v3.1 ]
     paths:
       - 'flutter_app/**'
       - '.github/workflows/flutter-android-apk.yml'
@@ -70,15 +70,15 @@ jobs:
           echo "Using aapt: $AAPT"
           "$AAPT" dump badging "$APK" | head -5
           "$AAPT" dump badging "$APK" | grep -q "package: name='com.ahmed.btmu'"
-          "$AAPT" dump badging "$APK" | grep -q "versionName='3.0.5'"
+          "$AAPT" dump badging "$APK" | grep -q "versionName='3.1.0'"
           sha256sum "$APK"
-          cp "$APK" btmu-3.0.5-android.apk
+          cp "$APK" btmu-3.1-android.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: btmu-3.0.5-android-apk
-          path: flutter_app/btmu-3.0.5-android.apk
+          name: btmu-3.1-android-apk
+          path: flutter_app/btmu-3.1-android.apk
           if-no-files-found: error
 
   emulator-render-test:
@@ -91,7 +91,7 @@ jobs:
       - name: Download APK artifact
         uses: actions/download-artifact@v4
         with:
-          name: btmu-3.0.5-android-apk
+          name: btmu-3.1-android-apk
       - name: Install Pillow
         run: python3 -m pip install --quiet pillow
       - name: Enable KVM

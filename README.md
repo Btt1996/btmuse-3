@@ -1,13 +1,39 @@
-# Btt Music 2.00 — Btmus by Taboubi Ahmed
+# Btmus by Taboubi Ahmed
 
-**Btt Music** (short name **btmu**) is an offline-first music player for iPhone.
-Bundle identifier: `com.ahmed.btmu` · Target: iOS 18+ · Primary device: iPhone XS Max ·
-Developer: Ahmed Taboubi · Target release: **2.00**.
+**Btmus** (short name **btmu**) is an offline-first music player for iPhone
+and Android. Bundle/package: `com.ahmed.btmu` · Developer: Ahmed Taboubi ·
+No account, no login.
 
-> **Version of truth: 2.00 everywhere.** The Flutter app previously called itself
-> "Btt Music 3.0" (`3.0.0+30`); that was an internal codename, now retired as a
-> release label. The repository is named `btmuse-3.0` for historical reasons — the
-> release it ships is **2.00**.
+## Current release: Btmus 3.1 (3.1.0+33)
+
+- **Download 3.1:** https://github.com/Btt1996/btmuse-3/releases/tag/v3.1.0
+- **Previous release, 3.0.5:** https://github.com/Btt1996/btmuse-3/releases/tag/v3.0.5
+
+3.1 is a small update, on this `v3.1` branch:
+
+- Expensive redesign in the same identity. Sharbon the cat stays.
+- The lower bar appears while you scroll and folds into one circle when
+  scrolling stops. Tap the circle to bring the bar back.
+- **Btmus Connect:** a permanent ID in Settings, entered once and kept.
+  Phones with the same ID on the same Wi-Fi find each other directly, phone
+  to phone, with no server, and one can control playback on the other
+  (play/pause, skip, seek, Boost).
+- Video playback: MP4, MOV and M4V.
+
+Verification: 420/420 Flutter tests, CI iOS build, and CI Android build with
+an API 30 emulator launch-and-render test.
+
+### Honest limits
+
+- Btmus Connect is **same Wi-Fi only in this build**. Internet control is
+  designed (a tiny finder to introduce the phones, commands still direct,
+  no relay) but is **not included** in 3.1.
+- Real two-phone and iPhone locked-playing tests are still pending.
+- The iOS IPA is unsigned (sideload it); the Android APK is debug-signed.
+
+> The sections below are the 2.00-era architecture and lineage record, kept
+> for history. Where they mention a 2.00 target, old test counts or old
+> build names, the 3.1 section above supersedes them.
 
 ## What this repo is
 

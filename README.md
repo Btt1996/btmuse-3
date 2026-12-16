@@ -6,6 +6,8 @@
 no login, no subscription. Your music stays on your phone.
 Bundle/package: `com.ahmed.btmu`.
 
+**Support Btmus:** Btmus is free. If it is useful to you, [support Taboubi Ahmed on Patreon](https://www.patreon.com/c/AhmedTaboubi).
+
 > Newer releases exist: [Btmus 3.2 — Noir Salon](https://github.com/Btt1996/btmuse-3/releases/tag/v3.2.0) and [Btmus 3.1](https://github.com/Btt1996/btmuse-3/releases/tag/v3.1.0).
 
 ## Btmus 3.0.5
@@ -47,3 +49,8 @@ flutter test
 ```
 
 No credentials belong in the repo.
+
+## Support
+
+Btmus is free, with no account and no subscription in the app. If you would
+like to help keep it being built, [support Taboubi Ahmed on Patreon](https://www.patreon.com/c/AhmedTaboubi).

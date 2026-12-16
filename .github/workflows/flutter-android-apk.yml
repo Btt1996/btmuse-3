@@ -1,8 +1,8 @@
-name: Btmus 3.1 Android Build & APK
+name: Btmus 3.2 Android Build & APK
 
 on:
   push:
-    branches: [ v3.1 ]
+    branches: [ v3.2 ]
     paths:
       - 'flutter_app/**'
       - '.github/workflows/flutter-android-apk.yml'
@@ -51,16 +51,74 @@ jobs:
       - name: Run Flutter unit tests
         run: flutter test
 
+      - name: Decode release keystore (or loud debug fallback)
+        id: signing
+        env:
+          BTMUS_KEYSTORE_BASE64: ${{ secrets.BTMUS_KEYSTORE_BASE64 }}
+          BTMUS_KEYSTORE_PASSWORD: ${{ secrets.BTMUS_KEYSTORE_PASSWORD }}
+          BTMUS_KEY_ALIAS: ${{ secrets.BTMUS_KEY_ALIAS }}
+          BTMUS_KEY_PASSWORD: ${{ secrets.BTMUS_KEY_PASSWORD }}
+          BTMUS_CERT_SHA256: ${{ vars.BTMUS_CERT_SHA256 }}
+        run: |
+          # Decision (3.2 integration): ALL signing values present ->
+          # permanently signed + apksigner gate below. NONE present ->
+          # the build still runs debug-signed (emulator proof is not
+          # blocked on Ahmed's keystore) with warnings everywhere, and
+          # that APK must never be shipped or installed over a release.
+          # A PARTIAL set always fails: half a signing setup must never
+          # silently become a debug APK (Gradle enforces this too).
+          present=0
+          for v in "$BTMUS_KEYSTORE_BASE64" "$BTMUS_KEYSTORE_PASSWORD" "$BTMUS_KEY_ALIAS" "$BTMUS_KEY_PASSWORD" "$BTMUS_CERT_SHA256"; do
+            [ -n "$v" ] && present=$((present + 1))
+          done
+          if [ "$present" -eq 0 ]; then
+            echo "::warning title=DEBUG-SIGNED APK::No BTMUS_KEYSTORE_* secrets / BTMUS_CERT_SHA256 variable set. This APK is DEBUG-SIGNED with a throwaway CI key: emulator proof only, DO NOT SHIP, it will not install over a real Btmus release."
+            echo "### :warning: DEBUG-SIGNED APK — do not ship" >> "$GITHUB_STEP_SUMMARY"
+            echo "No signing secrets were set, so this build used a throwaway CI debug key. Set the secrets in SIGNING-STEPS.md and re-run before any phone install or release." >> "$GITHUB_STEP_SUMMARY"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$present" -ne 5 ]; then
+            echo "Partial Btmus signing setup ($present/5 values present): set BTMUS_KEYSTORE_BASE64, BTMUS_KEYSTORE_PASSWORD, BTMUS_KEY_ALIAS, BTMUS_KEY_PASSWORD (secrets) and BTMUS_CERT_SHA256 (variable), or none of them." >&2
+            exit 1
+          fi
+          # Runner temp, never the workspace: the keystore can never be
+          # uploaded as an artifact by accident.
+          printf '%s' "$BTMUS_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/btmus-release.keystore"
+          test -s "$RUNNER_TEMP/btmus-release.keystore"
+          echo "BTMUS_KEYSTORE_PATH=$RUNNER_TEMP/btmus-release.keystore" >> "$GITHUB_ENV"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
       - name: Build release APK
         env:
-          X2_BACKEND_URL: ${{ vars.X2_BACKEND_URL || '' }}
-          PIPED_API_URL: ${{ vars.PIPED_API_URL || '' }}
-          INVIDIOUS_API_URL: ${{ vars.INVIDIOUS_API_URL || '' }}
+          # Empty when the secrets are absent; Gradle treats blanks as
+          # unset and debug-falls-back with its own loud warning, and
+          # throws on a partial set. BTMUS_KEYSTORE_PATH arrives via
+          # $GITHUB_ENV only when the keystore was decoded above.
+          BTMUS_KEYSTORE_PASSWORD: ${{ secrets.BTMUS_KEYSTORE_PASSWORD }}
+          BTMUS_KEY_ALIAS: ${{ secrets.BTMUS_KEY_ALIAS }}
+          BTMUS_KEY_PASSWORD: ${{ secrets.BTMUS_KEY_PASSWORD }}
+        run: flutter build apk --release
+
+      - name: Verify release signature (apksigner gate)
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+          EXPECTED: ${{ vars.BTMUS_CERT_SHA256 }}
         run: |
-          flutter build apk --release \
-            --dart-define=X2_BACKEND_URL="$X2_BACKEND_URL" \
-            --dart-define=PIPED_API_URL="$PIPED_API_URL" \
-            --dart-define=INVIDIOUS_API_URL="$INVIDIOUS_API_URL"
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)
+          "$APKSIGNER" verify --verbose --print-certs "$APK" | tee /tmp/certs.txt
+          ACTUAL=$(grep -oiE 'SHA-256 digest: [0-9a-f]+' /tmp/certs.txt | head -1 | awk '{print tolower($3)}')
+          echo "signer SHA-256: $ACTUAL"
+          if [ "$SIGNED" != "true" ]; then
+            echo "::warning title=DEBUG-SIGNED APK::Signature gate skipped because no signing secrets are set. Signer $ACTUAL is a throwaway debug key. DO NOT SHIP this APK."
+            exit 0
+          fi
+          if [ -z "$EXPECTED" ] || [ "$ACTUAL" != "$(echo "$EXPECTED" | tr -d ':' | tr 'A-Z' 'a-z')" ]; then
+            echo "APK signer does not match BTMUS_CERT_SHA256; refusing to publish." >&2
+            exit 1
+          fi
+          echo "APK signer matches the permanent Btmus certificate."
 
       - name: Verify APK package and version
         run: |
@@ -70,15 +128,15 @@ jobs:
           echo "Using aapt: $AAPT"
           "$AAPT" dump badging "$APK" | head -5
           "$AAPT" dump badging "$APK" | grep -q "package: name='com.ahmed.btmu'"
-          "$AAPT" dump badging "$APK" | grep -q "versionName='3.1.0'"
+          "$AAPT" dump badging "$APK" | grep -q "versionName='3.2.0'"
           sha256sum "$APK"
-          cp "$APK" btmu-3.1-android.apk
+          cp "$APK" btmu-3.2-android.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: btmu-3.1-android-apk
-          path: flutter_app/btmu-3.1-android.apk
+          name: btmu-3.2-android-apk
+          path: flutter_app/btmu-3.2-android.apk
           if-no-files-found: error
 
   emulator-render-test:
@@ -91,7 +149,7 @@ jobs:
       - name: Download APK artifact
         uses: actions/download-artifact@v4
         with:
-          name: btmu-3.1-android-apk
+          name: btmu-3.2-android-apk
       - name: Install Pillow
         run: python3 -m pip install --quiet pillow
       - name: Enable KVM
@@ -108,7 +166,9 @@ jobs:
           profile: pixel_4
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash flutter_app/ci/verify_render.sh
+          # Render proof, then over-install proof: same key must never
+          # say "App not installed" (SIGNING-STEPS 4.6).
+          script: bash flutter_app/ci/verify_render.sh && adb install -r btmu-3.2-android.apk | tee verify/over-install.txt && grep -q Success verify/over-install.txt
       - name: Upload verification artifacts
         if: always()
         uses: actions/upload-artifact@v4

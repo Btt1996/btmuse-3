@@ -5,6 +5,8 @@
 **Btmus** is a free offline music player for iPhone and Android. No account,
 no login, no subscription. Bundle/package: `com.ahmed.btmu`.
 
+**Support Btmus:** Btmus is free. If it is useful to you, [support Taboubi Ahmed on Patreon](https://www.patreon.com/c/AhmedTaboubi).
+
 > A newer release exists: [Btmus 3.2 — Noir Salon](https://github.com/Btt1996/btmuse-3/releases/tag/v3.2.0).
 
 ## Btmus 3.1 (3.1.0+33)
@@ -50,3 +52,8 @@ flutter test
 
 420/420 tests passed for 3.1. CI builds the unsigned IPA and the Android APK
 with an emulator render check. No credentials belong in the repo.
+
+## Support
+
+Btmus is free, with no account and no subscription in the app. If you would
+like to help keep it being built, [support Taboubi Ahmed on Patreon](https://www.patreon.com/c/AhmedTaboubi).

@@ -1,48 +1,52 @@
 # Btmus by Taboubi Ahmed
 
-![Btmus 3.0.5 — Your music. Offline. Totally free.](docs/images/btmus-hero.jpg)
+**Btmus** is a free offline music player for iPhone and Android. No account,
+no login, no subscription. Your music stays on your phone.
+Bundle/package: `com.ahmed.btmu`.
 
-Btmus (btmu) is an offline-first music player for iPhone and Android, by
-Ahmed Taboubi. Bundle/package: `com.ahmed.btmu`. No account, no login.
+## Current release: Btmus 3.2 — Noir Salon (3.2.0+34)
 
-## Current release: Btmus 3.1 (3.1.0+33)
+- **Noir Salon design:** obsidian, plum and gold, serif typography, real
+  artwork and glass surfaces, with Sharbon the cat and four tabs: Home,
+  Library, Connect, Import.
+- **Predictable bar:** it expands when you scroll and folds exactly 500 ms
+  after scrolling stops. No random timers.
+- **Import, cleaned:** five honest options — Files, Telegram, Playlist match,
+  My own video, and Phone transfer. Playlist match finds tracks you already
+  own and lists what is missing; it does not rip streaming catalogs.
+- **Btmus Connect:** with the same permanent ID on the same Wi-Fi, browse and
+  search the other phone's library, play a song on the other phone, and
+  transfer music directly phone to phone with consent, deduplication and resume.
+- **Android fixes:** Telegram import bridge, no iOS wording in the Android
+  app, and earphone controls: 1 press play/pause, 2 presses next,
+  3 presses +30 seconds.
+- Video, Smart Remix, lyrics, 100–300% Boost with limiter, themes and the
+  offline library remain.
 
-- **Download 3.1:** https://github.com/Btt1996/btmuse-3/releases/tag/v3.1.0
-- **Previous release, 3.0.5:** https://github.com/Btt1996/btmuse-3/releases/tag/v3.0.5
-
-3.1 is a small update:
-
-- Expensive redesign in the same identity. Sharbon the cat stays.
-- The lower bar appears while you scroll and folds into one circle when
-  scrolling stops. Tap the circle to bring the bar back.
-- **Btmus Connect:** a permanent ID in Settings. Phones with the same ID on
-  the same Wi-Fi find each other directly, phone to phone, with no server,
-  and one can control playback on the other (play/pause, skip, seek, Boost).
-- Video playback: MP4, MOV and M4V.
-
-Verification: 420/420 Flutter tests, CI iOS build, and CI Android build with
-an API 30 emulator launch-and-render test.
+Verification: 387/387 Flutter tests, CI iOS build, and CI Android build with
+emulator launch, Noir Salon render and over-install checks.
 
 ### Honest limits
 
-- Btmus Connect is **same Wi-Fi only in this build**. Internet control is
-  designed (a tiny finder to introduce the phones, commands still direct,
-  no relay) but is **not included** in 3.1.
-- Real two-phone and iPhone locked-playing tests are still pending.
-- The iOS IPA is unsigned (sideload it); the Android APK is debug-signed.
-- 3.1 code lives on the `v3.1` branch. This `main` branch holds the project
-  boards below.
+Connect is same Wi-Fi only in 3.2; internet Connect is not included. The iOS
+IPA is unsigned, for sideloading. The Android APK is debug-signed with a
+throwaway CI key because the permanent signing key is not set yet, so it may
+refuse to install over an older Btmus, and uninstalling first deletes that
+app's library. Real iPhone-to-Android Connect, Wi-Fi drop during transfer,
+earphones and real Android Telegram still need device testing.
 
-## What it looks like (3.0.5 boards)
+## Releases
 
-![Btmus 3.0.5 features grid](docs/images/btmus-features-grid.jpg)
+- **[Btmus 3.2 — Noir Salon](https://github.com/Btt1996/btmuse-3/releases/tag/v3.2.0) — Latest.** Noir Salon, cleaned imports, Connect library and phone-to-phone transfer.
+- **[Btmus 3.1](https://github.com/Btt1996/btmuse-3/releases/tag/v3.1.0).** Redesign, folding bar, same-Wi-Fi Connect playback control and video.
+- **[Btmus 3.0.5](https://github.com/Btt1996/btmuse-3/releases/tag/v3.0.5).** Offline player with the Android white-screen startup fix, verified on a real Galaxy A30.
 
-*Offline, X1 Recognize, X2 Discover, Telegram sync, import, Smart Remix, 300% boost and more.*
+Code lives on the version branches (`v3.2`, `v3.1`, `android/v3.0.5-apk`);
+the canonical app is `flutter_app/` there. This `main` branch is the project
+front page.
 
-![Btmus 3.0.5 poster](docs/images/btmus-poster.jpg)
+## Earlier look (3.0.5)
 
-*100% offline storage, everything free.*
+![Btmus 3.0.5 Music Library, Now Playing and Settings](docs/images/btmus-screens.jpg)
 
-![Music Library, Now Playing and Settings](docs/images/btmus-screens.jpg)
-
-*Music Library, Now Playing and Settings with the Signature / Mono / Aurora themes.*
+*3.0.5 screens, kept for history. 3.2 uses the Noir Salon design above.*

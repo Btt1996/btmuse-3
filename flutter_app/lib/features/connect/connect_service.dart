@@ -28,7 +28,12 @@ import 'package:flutter/widgets.dart';
 
 import '../../core/services/btt_audio_handler.dart';
 import '../../data/models/audio_settings.dart';
+import '../../data/repositories/library_repository.dart';
+import '../../data/repositories/playlist_repository.dart';
 import 'connect_identity.dart';
+import 'connect_library.dart';
+import 'connect_library_engine.dart';
+import 'connect_local_host.dart';
 import 'connect_node.dart';
 import 'connect_protocol.dart';
 import 'connect_store.dart';
@@ -37,10 +42,15 @@ import 'connect_transport.dart';
 const String connectServiceType = '_btmus._tcp';
 
 class ConnectService extends ChangeNotifier with WidgetsBindingObserver {
-  ConnectService(this._handler, {ConnectIdentity? identity})
-      : _identity = identity ?? ConnectIdentity(SecureConnectStore());
+  ConnectService(this._handler,
+      {required LibraryRepository library,
+      required PlaylistRepository playlists,
+      ConnectIdentity? identity})
+      : _identity = identity ?? ConnectIdentity(SecureConnectStore()),
+        _host = ConnectLocalHost(_handler, library, playlists);
 
   final BttAudioHandler _handler;
+  final ConnectLocalHost _host;
   final ConnectIdentity _identity;
   final Random _random = Random.secure();
 
@@ -51,6 +61,9 @@ class ConnectService extends ChangeNotifier with WidgetsBindingObserver {
   String _deviceName = Platform.isIOS ? 'iPhone' : 'Android';
 
   ConnectNode? _node;
+  ConnectLibraryEngine? _engine;
+  StreamSubscription<void>? _engineSub;
+  bool _shareLibrary = true; // default ON; loaded before the node starts
   ServerSocket? _server;
   BonsoirBroadcast? _broadcast;
   BonsoirDiscovery? _discovery;
@@ -85,6 +98,92 @@ class ConnectService extends ChangeNotifier with WidgetsBindingObserver {
   bool sendCommand(String peerDeviceId, ConnectCommand command) =>
       _node?.sendCommand(peerDeviceId, command) ?? false;
 
+  // ── 3.2 library + transfer (engine exists while the node runs) ──
+
+  bool get shareLibrary => _shareLibrary;
+  ConnectPendingOffer? get pendingOffer => _engine?.pendingOffer;
+  List<ConnectTransferInfo> get transfers => _engine?.transfers ?? const [];
+  ConnectTransferInfo? transferFor(String peerId) =>
+      _engine?.transferFor(peerId);
+
+  /// Bumped after a received import; connect_providers listens and
+  /// refreshes the library providers.
+  int get libraryRevision => _engine?.libraryRevision ?? 0;
+
+  ConnectLibraryEngine get _requireEngine {
+    final engine = _engine;
+    if (engine == null) {
+      throw const ConnectFeatureException(
+          'unreachable', 'Connect is not running on this phone yet.');
+    }
+    return engine;
+  }
+
+  Future<ConnectLibraryIndex> fetchIndex(String peerId) =>
+      _requireEngine.fetchIndex(peerId);
+
+  Future<ConnectLibraryPage> fetchPage(String peerId,
+          {String source = 'library',
+          String? playlistId,
+          String query = '',
+          int page = 0,
+          String? snapshot}) =>
+      _requireEngine.fetchPage(peerId,
+          source: source,
+          playlistId: playlistId,
+          query: query,
+          page: page,
+          snapshot: snapshot);
+
+  Future<void> playOnPeer(String peerId, ConnectRemoteTrack track,
+          {String source = 'library',
+          String? playlistId,
+          String query = '',
+          int? queueIndex}) =>
+      _requireEngine.playOnPeer(peerId, track,
+          source: source,
+          playlistId: playlistId,
+          query: query,
+          queueIndex: queueIndex);
+
+  Future<void> queueOnPeer(String peerId, ConnectRemoteTrack track,
+          {required bool next}) =>
+      _requireEngine.queueOnPeer(peerId, track, next: next);
+
+  Future<List<ConnectTransferOutcome>> pullMany(
+          String peerId, List<ConnectRemoteTrack> tracks,
+          {bool confirmedLarge = false}) =>
+      _requireEngine.pullMany(peerId, tracks, confirmedLarge: confirmedLarge);
+
+  Future<ConnectTransferOutcome> pushTrack(String peerId, String trackId) =>
+      _requireEngine.push(peerId, trackId);
+
+  Future<void> cancelTransfer(String peerId) async {
+    await _engine?.cancelTransfer(peerId);
+  }
+
+  Future<ConnectTransferOutcome> acceptPendingOffer() =>
+      _requireEngine.acceptPendingOffer();
+
+  void declinePendingOffer() => _engine?.declinePendingOffer();
+
+  /// This phone's tracks, for "Send from this phone".
+  Future<List<ConnectLocalTrack>> localTracks({String query = ''}) =>
+      _host.tracks(query: query);
+
+  /// Hashes already here, for the browse badge.
+  Future<Set<String>> localSha256s() async => {
+        for (final t in await _host.tracks())
+          if (t.sha256.isNotEmpty) t.sha256,
+      };
+
+  Future<void> setShareLibrary(bool value) async {
+    _shareLibrary = value;
+    await _identity.saveShareLibrary(value);
+    _engine?.setSharing(value); // re-advertises caps immediately
+    notifyListeners();
+  }
+
   /// Guarded startup: no-op without a saved ID, safe to call repeatedly
   /// (after first frame, on resume, from the Connect screen).
   Future<void> startIfConfigured() async {
@@ -94,6 +193,7 @@ class ConnectService extends ChangeNotifier with WidgetsBindingObserver {
       _connectId = await _identity.loadId();
       _deviceName = await _identity.deviceName() ??
           (Platform.isIOS ? 'iPhone' : 'Android');
+      _shareLibrary = await _identity.shareLibrary();
       _loaded = true;
       notifyListeners();
       final id = _connectId;
@@ -125,6 +225,13 @@ class ConnectService extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _start(String id) async {
     final deviceId = await _identity.deviceId();
+    final engine = ConnectLibraryEngine(
+      host: _host,
+      stagingDirectory: connectStagingDirectory,
+      sharing: _shareLibrary,
+    );
+    _engine = engine;
+    _engineSub = engine.changes.listen((_) => notifyListeners());
     final node = ConnectNode(
       deviceId: deviceId,
       connectId: id,
@@ -132,6 +239,7 @@ class ConnectService extends ChangeNotifier with WidgetsBindingObserver {
       platform: Platform.isIOS ? 'iOS' : 'Android',
       stateProvider: _localState,
       onCommand: _execute,
+      extension: engine,
     );
     _node = node;
     _nodeSub = node.changes.listen((_) => notifyListeners());
@@ -421,8 +529,11 @@ class ConnectService extends ChangeNotifier with WidgetsBindingObserver {
     _server = null;
     await _nodeSub?.cancel();
     _nodeSub = null;
-    await _node?.close();
+    await _node?.close(); // closes the engine with it
     _node = null;
+    await _engineSub?.cancel();
+    _engineSub = null;
+    _engine = null;
     _instanceName = null;
   }
 

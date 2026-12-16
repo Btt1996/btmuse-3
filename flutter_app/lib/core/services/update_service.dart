@@ -2,20 +2,23 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 
+import '../../app/platform_copy.dart';
+
 /// Update checking for the Flutter app (Phase 6, item 27).
 ///
 /// Flutter had no update checking at all (zero hits in `flutter_app/lib`);
 /// the React web app checks its own served `version.json` via
 /// `src/hooks/useAppUpdate.ts`, which does not apply here — the Flutter
-/// app is an iOS build, not a served PWA. This service asks GitHub for
+/// app is a phone build, not a served PWA. This service asks GitHub for
 /// the latest release of this repo instead:
 ///
 ///   GET https://api.github.com/repos/Btt1996/btmuse-3/releases/latest
 ///
 /// Honest limits, stated where the UI repeats them:
-/// * iOS cannot self-update. There is no install button and never will
-///   be one here — an available update means "sideload the new unsigned
-///   IPA from the release page". The service returns the release URL so
+/// * There is no in-app install. An available update means installing
+///   the new build from the release page by hand (the exact wording
+///   per platform is `PlatformCopy.updateInstallNote`). The service
+///   returns the release URL so
 ///   the UI can show/copy it; `url_launcher` is NOT a dependency, so the
 ///   UI copies the link instead of opening a browser.
 /// * A release is never invented. GitHub answers 404 on
@@ -28,10 +31,10 @@ import 'package:dio/dio.dart';
 ///   rate-limited per IP; a 403 therefore surfaces as an error naming
 ///   the rate limit instead of a fake "up to date".
 class UpdateService {
-  /// Display version shown in Settings ("Version 3.1.0") and in the Home
-  /// header badge. Must stay in step with `pubspec.yaml` (`3.1.0+33`)
-  /// and `settings_screen.dart`.
-  static const String currentVersion = '3.1.0';
+  /// Display version shown in Settings ("Version 3.2.0") and in the Home
+  /// header badge. Must stay in step with `pubspec.yaml` and
+  /// `PlatformCopy.appVersion`.
+  static const String currentVersion = PlatformCopy.appVersion;
 
   static const String releasesApiUrl =
       'https://api.github.com/repos/Btt1996/btmuse-3/releases/latest';
@@ -44,18 +47,19 @@ class UpdateService {
   final Dio _dio;
 
   UpdateService({Dio? dio})
-      : _dio = dio ??
-            Dio(
-              BaseOptions(
-                connectTimeout: const Duration(seconds: 10),
-                receiveTimeout: const Duration(seconds: 10),
-              ),
-            ) {
+    : _dio =
+          dio ??
+          Dio(
+            BaseOptions(
+              connectTimeout: const Duration(seconds: 10),
+              receiveTimeout: const Duration(seconds: 10),
+            ),
+          ) {
     // Headers are this service's contract with the GitHub API, so they
     // are applied even when a Dio is injected (tests inject a stubbed
     // Dio and still prove the headers are sent).
     _dio.options.headers['Accept'] = 'application/vnd.github+json';
-    _dio.options.headers['User-Agent'] = 'BttMusic/3.1.0 (iOS; Flutter)';
+    _dio.options.headers['User-Agent'] = PlatformCopy.current.userAgent;
   }
 
   /// One update check against the GitHub releases API. Never throws:
@@ -77,7 +81,9 @@ class UpdateService {
       }
       final data = res.data;
       if (data is! Map<String, dynamic>) {
-        return _error('GitHub returned an unexpected response. Try again later.');
+        return _error(
+          'GitHub returned an unexpected response. Try again later.',
+        );
       }
       return UpdateCheckResult.fromReleaseJson(data);
     } on DioException catch (e) {
@@ -99,8 +105,7 @@ class UpdateService {
         return UpdateCheckResult(
           status: UpdateCheckStatus.offline,
           currentVersion: currentVersion,
-          errorMessage:
-              'You appear to be offline. Connect to the internet to check for updates.',
+          errorMessage: 'You appear to be offline. Connect to the internet to check for updates.',
           checkedAt: DateTime.now(),
         );
       }
@@ -115,20 +120,20 @@ class UpdateService {
   }
 
   UpdateCheckResult _noReleases() => UpdateCheckResult(
-        status: UpdateCheckStatus.noReleases,
-        currentVersion: currentVersion,
-        errorMessage:
-            'No releases have been published for Btmus yet. '
-            'You are running $currentVersion.',
-        checkedAt: DateTime.now(),
-      );
+    status: UpdateCheckStatus.noReleases,
+    currentVersion: currentVersion,
+    errorMessage:
+        'No releases have been published for Btmus yet. '
+        'You are running $currentVersion.',
+    checkedAt: DateTime.now(),
+  );
 
   UpdateCheckResult _error(String message) => UpdateCheckResult(
-        status: UpdateCheckStatus.error,
-        currentVersion: currentVersion,
-        errorMessage: message,
-        checkedAt: DateTime.now(),
-      );
+    status: UpdateCheckStatus.error,
+    currentVersion: currentVersion,
+    errorMessage: message,
+    checkedAt: DateTime.now(),
+  );
 
   /// Numeric per-segment comparison, same rule as the React
   /// `useAppUpdate` comparator: returns > 0 if [a] is newer than [b],
@@ -155,13 +160,7 @@ class UpdateService {
   }
 }
 
-enum UpdateCheckStatus {
-  upToDate,
-  updateAvailable,
-  offline,
-  error,
-  noReleases,
-}
+enum UpdateCheckStatus { upToDate, updateAvailable, offline, error, noReleases }
 
 class UpdateCheckResult {
   final UpdateCheckStatus status;
@@ -206,27 +205,30 @@ class UpdateCheckResult {
   factory UpdateCheckResult.fromReleaseJson(Map<String, dynamic> json) {
     final tag = json['tag_name'];
     if (tag is! String || tag.trim().isEmpty) {
-      throw const FormatException(
-        'GitHub release response has no tag_name.',
-      );
+      throw const FormatException('GitHub release response has no tag_name.');
     }
     final name = json['name'];
     final body = json['body'];
     final htmlUrl = json['html_url'];
     final latestTag = tag.trim();
     final isNewer =
-        UpdateService.compareVersions(latestTag, UpdateService.currentVersion) > 0;
+        UpdateService.compareVersions(latestTag, UpdateService.currentVersion) >
+        0;
     return UpdateCheckResult(
       status: isNewer
           ? UpdateCheckStatus.updateAvailable
           : UpdateCheckStatus.upToDate,
       currentVersion: UpdateService.currentVersion,
       latestTag: latestTag,
-      releaseName: name is String && name.trim().isNotEmpty ? name.trim() : null,
-      releaseNotes:
-          body is String && body.trim().isNotEmpty ? body.trim() : null,
-      releaseUrl:
-          htmlUrl is String && htmlUrl.trim().isNotEmpty ? htmlUrl.trim() : null,
+      releaseName: name is String && name.trim().isNotEmpty
+          ? name.trim()
+          : null,
+      releaseNotes: body is String && body.trim().isNotEmpty
+          ? body.trim()
+          : null,
+      releaseUrl: htmlUrl is String && htmlUrl.trim().isNotEmpty
+          ? htmlUrl.trim()
+          : null,
       checkedAt: DateTime.now(),
     );
   }

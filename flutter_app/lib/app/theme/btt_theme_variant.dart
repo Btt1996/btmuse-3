@@ -6,9 +6,12 @@ import 'package:flutter/material.dart';
 /// colors, accent gradient, corner radius, and list density, so switching
 /// themes changes the format of the design, not just its colors.
 ///
-/// * [BttThemeVariant.signature] — the shipped look: deep near-black
-///   surfaces with the BT violet → magenta → pink-red gradient, 18 px
-///   cards, standard density.
+/// * [BttThemeVariant.signature] — Noir Salon (3.2, Ahmed's chosen
+///   direction): obsidian and plum, burgundy silk, champagne gold,
+///   ivory serif display, 22 px cards, standard density. The BT
+///   violet → magenta → pink-red gradient is reserved for the monogram
+///   and the active-tab thread. The enum value and persisted id stay
+///   `signature`, so a stored 3.1 preference lands here, not on a reset.
 /// * [BttThemeVariant.mono] — black & white: true-black surfaces, a
 ///   white/silver accent (no hue), squarer 10 px cards, compact density.
 /// * [BttThemeVariant.aurora] — warm dark: deep plum-brown surfaces with
@@ -27,14 +30,14 @@ enum BttThemeVariant {
   String get id => name;
 
   String get displayName => switch (this) {
-        BttThemeVariant.signature => 'Signature',
+        BttThemeVariant.signature => 'Noir Salon',
         BttThemeVariant.mono => 'Mono',
         BttThemeVariant.aurora => 'Aurora',
       };
 
   String get description => switch (this) {
         BttThemeVariant.signature =>
-          'Deep near-black with the BT violet → magenta → pink gradient. The shipped Btmus look.',
+          'Obsidian and plum, burgundy silk, champagne gold, ivory serif. The private listening salon.',
         BttThemeVariant.mono =>
           'Black & white. No hue, squarer cards, tighter lists — minimal and flat.',
         BttThemeVariant.aurora =>
@@ -66,6 +69,16 @@ class BttThemeTokens {
 
   final Color glassSurface;
 
+  /// Noir Salon materials (3.2). In Signature these are the champagne
+  /// golds, burgundy silk and plum of the approved mockups; Mono maps
+  /// them to silver/grey and Aurora to amber/rose, so screens can ask
+  /// for "the jewel" and every variant still answers in its own voice.
+  final Color gold;
+  final Color goldDeep;
+  final Color goldBright;
+  final Color silk;
+  final Color plum;
+
   final Color success;
   final Color textPrimary;
   final Color textSecondary;
@@ -93,6 +106,11 @@ class BttThemeTokens {
     required this.accentPink,
     required this.accentGradient,
     required this.glassSurface,
+    required this.gold,
+    required this.goldDeep,
+    required this.goldBright,
+    required this.silk,
+    required this.plum,
     required this.success,
     required this.textPrimary,
     required this.textSecondary,
@@ -104,33 +122,45 @@ class BttThemeTokens {
   });
 }
 
-/// Signature — the shipped Btmus look (tokens copied from BttColors).
+/// Signature — Noir Salon (3.2). Palette from the approved mockups:
+/// obsidian `#07050C`, plum `#17101F`/`#24102E`, burgundy silk
+/// `#5B1A4E` → `#B92B57`, champagne `#E8C98A`/`#C69A58`/`#F0D69E`,
+/// ivory `#F4EEE5`, muted lilac-grey `#A99DB0`. Borders are gold-tinted,
+/// never grey. Legacy token names keep working for the screens that
+/// read them: [BttThemeTokens.accentPink] is now the champagne gold
+/// (the one jewel), [BttThemeTokens.accentMagenta] the burgundy-rose,
+/// [BttThemeTokens.accentViolet] the violet of the BT thread — while
+/// [BttThemeTokens.accentGradient] stays the unchanged BT monogram
+/// gradient, jewelry only.
 const BttThemeTokens signatureTokens = BttThemeTokens(
   variant: BttThemeVariant.signature,
-  bgObsidian: Color(0xFF05070B),
-  bgElevated: Color(0xFF0C111B),
-  bgCard: Color(0xFF121926),
-  bgCardHighlight: Color(0xFF182233),
-  borderSubtle: Color(0x1FFFFFFF),
-  borderStrong: Color(0x33FFFFFF),
-  accentViolet: Color(0xFF6202E1),
-  accentMagenta: Color(0xFFC4009B),
-  accentPink: Color(0xFFF70E42),
+  bgObsidian: Color(0xFF07050C),
+  bgElevated: Color(0xFF17101F),
+  bgCard: Color(0xFF1D1428),
+  bgCardHighlight: Color(0xFF24102E),
+  borderSubtle: Color(0x1FFFE2B4),
+  borderStrong: Color(0x3DFFE2B4),
+  accentViolet: Color(0xFF7C3AED),
+  accentMagenta: Color(0xFFB92B57),
+  accentPink: Color(0xFFE8C98A),
   accentGradient: LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: [Color(0xFF6202E1), Color(0xFFC4009B), Color(0xFFF70E42)],
   ),
-  glassSurface: Color(0x0FFFFFFF),
+  glassSurface: Color(0x14FFF4E0),
+  gold: Color(0xFFE8C98A),
+  goldDeep: Color(0xFFC69A58),
+  goldBright: Color(0xFFF0D69E),
+  silk: Color(0xFF5B1A4E),
+  plum: Color(0xFF24102E),
   success: Color(0xFF34D399),
-  // 3.1 retune only: cool white → ivory, secondary a step quieter.
-  // Surfaces and the BT gradient are the shipped identity, unchanged.
-  textPrimary: Color(0xFFF4F1EA),
-  textSecondary: Color(0xFF98A1B1),
-  textMuted: Color(0xFF64748B),
+  textPrimary: Color(0xFFF4EEE5),
+  textSecondary: Color(0xFFA99DB0),
+  textMuted: Color(0xFF8F8299),
   danger: Color(0xFFEF4444),
   warning: Color(0xFFF59E0B),
-  cardRadius: 18,
+  cardRadius: 22,
   listDensity: VisualDensity.standard,
 );
 
@@ -153,6 +183,11 @@ const BttThemeTokens monoTokens = BttThemeTokens(
     colors: [Color(0xFFFFFFFF), Color(0xFFE5E5E5), Color(0xFFD4D4D4)],
   ),
   glassSurface: Color(0x0FFFFFFF),
+  gold: Color(0xFFE5E5E5),
+  goldDeep: Color(0xFFA3A3A3),
+  goldBright: Color(0xFFFFFFFF),
+  silk: Color(0xFF262626),
+  plum: Color(0xFF1E1E1E),
   success: Color(0xFF34D399),
   textPrimary: Color(0xFFF5F5F5),
   textSecondary: Color(0xFFA3A3A3),
@@ -181,6 +216,11 @@ const BttThemeTokens auroraTokens = BttThemeTokens(
     colors: [Color(0xFFF59E0B), Color(0xFFF43F5E), Color(0xFFFB923C)],
   ),
   glassSurface: Color(0x0FFFFFFF),
+  gold: Color(0xFFFBBF24),
+  goldDeep: Color(0xFFF59E0B),
+  goldBright: Color(0xFFFDE68A),
+  silk: Color(0xFF5B1A2E),
+  plum: Color(0xFF35202A),
   success: Color(0xFF34D399),
   textPrimary: Color(0xFFFFF7ED),
   textSecondary: Color(0xFFD6A99A),

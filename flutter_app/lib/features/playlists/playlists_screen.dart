@@ -224,6 +224,7 @@ class _PlaylistsBodyState extends ConsumerState<PlaylistsBody> {
               }
 
               return ListView.separated(
+                physics: const AlwaysScrollableScrollPhysics(),
                 padding: EdgeInsets.fromLTRB(16, 8, 16, widget.bottomPadding),
                 itemCount: playlists.length,
                 separatorBuilder: (_, __) => const SizedBox(height: 10),

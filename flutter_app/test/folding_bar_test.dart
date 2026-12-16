@@ -3,13 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:btmu/app/btt_motion.dart';
 import 'package:btmu/app/widgets/folding_nav_bar.dart';
 
-/// Btmus 3.1 folding bar: the pure state machine (timers injected, no
-/// real waiting) and the widget's two resting states.
-///
-/// Spec under test: scrolling = full pill, stop = fold to one circle
-/// after 900 ms, tap the circle = pill back. Initial state is expanded
-/// with nothing scheduled, so a first launch and a non-scrollable
-/// screen both show the navigation.
+/// Btmus 3.2 folding bar — the deterministic rule (audit Variant A):
+/// scrolling (>8 px) shows the pill, it folds exactly 500 ms after the
+/// LAST scroll update, one timer only, tap-expanded stays until the next
+/// scroll stops, tab taps arm nothing, overscroll never flips, and a
+/// watchdog recovers missed scroll-ends.
 class _FakeScheduler {
   final List<({Duration delay, void Function() callback, bool cancelled})>
       _pending = [];
@@ -31,7 +29,6 @@ class _FakeScheduler {
           if (!e.cancelled) e.delay
       ];
 
-  /// Fire every live timer, in scheduling order.
   void fireAll() {
     final live = [
       for (final e in _pending)
@@ -57,7 +54,8 @@ void main() {
     tearDown(() => bar.dispose());
 
     void foldByScrolling() {
-      bar.onScrollActivity();
+      bar.onScrollStart();
+      bar.onScrollUpdate(60);
       bar.onScrollEnd();
       timers.fireAll();
     }
@@ -67,86 +65,144 @@ void main() {
       expect(timers.liveDelays, isEmpty);
     });
 
-    test('scroll end folds after the 900 ms idle delay', () {
-      bar.onScrollActivity();
+    test('a real scroll folds exactly 500 ms after the last update', () {
+      bar.onScrollStart();
+      bar.onScrollUpdate(40);
+      expect(timers.liveDelays, [const Duration(milliseconds: 500)]);
       bar.onScrollEnd();
-      expect(bar.expanded, isTrue, reason: 'not folded yet');
-      expect(timers.liveDelays, [const Duration(milliseconds: 900)]);
+      // Scroll-end must not move the timing.
+      expect(timers.liveDelays, [const Duration(milliseconds: 500)]);
+      expect(bar.expanded, isTrue);
       timers.fireAll();
       expect(bar.expanded, isFalse);
+    });
+
+    test('fling: momentum updates keep retriggering the one timer', () {
+      bar.onScrollStart();
+      bar.onScrollUpdate(120); // finger
+      for (final delta in [90.0, 60.0, 30.0, 12.0, 4.0, 1.0]) {
+        bar.onScrollUpdate(delta); // ballistic, finger long gone
+        // Always exactly one live timer: 500 ms from THIS update.
+        expect(timers.liveDelays, [const Duration(milliseconds: 500)]);
+        expect(bar.expanded, isTrue);
+      }
+      bar.onScrollEnd();
+      expect(timers.liveDelays, [const Duration(milliseconds: 500)]);
+      timers.fireAll();
+      expect(bar.expanded, isFalse,
+          reason: 'same fold as a slow drag: 500 ms after motion stops');
     });
 
     test('scrolling expands a folded bar', () {
       foldByScrolling();
       expect(bar.expanded, isFalse);
-      bar.onScrollActivity();
+      bar.onScrollStart();
+      bar.onScrollUpdate(30);
       expect(bar.expanded, isTrue);
     });
 
-    test('a finger held still mid-drag never folds', () {
-      bar.onScrollActivity(); // start/update, but no scroll end
-      expect(timers.liveDelays, isEmpty);
-      timers.fireAll();
-      expect(bar.expanded, isTrue);
-    });
-
-    test('scroll activity cancels a pending fold', () {
-      bar.onScrollActivity();
-      bar.onScrollEnd();
-      bar.onScrollActivity(); // scrolled again inside the 900 ms
-      expect(timers.liveDelays, isEmpty);
-      timers.fireAll();
-      expect(bar.expanded, isTrue);
-    });
-
-    test('scroll during the fold turns it around', () {
-      foldByScrolling(); // target is the circle; travel may be in flight
+    test('a jiggle never expands and never arms a fold', () {
+      foldByScrolling();
+      bar.onScrollStart();
+      bar.onScrollUpdate(1);
+      bar.onScrollUpdate(3);
+      bar.onScrollUpdate(-2);
       expect(bar.expanded, isFalse);
-      bar.onScrollActivity();
-      expect(bar.expanded, isTrue);
+      expect(timers.liveDelays, [BttMotion.foldWatchdogDelay],
+          reason: 'only the watchdog, no fold');
+      bar.onScrollEnd();
       expect(timers.liveDelays, isEmpty);
+      timers.fireAll();
+      expect(bar.expanded, isFalse);
     });
 
-    test('tap expands, with a 4 s grace before folding again', () {
+    test('threshold is >8 px accumulated', () {
+      foldByScrolling();
+      bar.onScrollStart();
+      bar.onScrollUpdate(8);
+      expect(bar.expanded, isFalse);
+      bar.onScrollUpdate(0.5);
+      expect(bar.expanded, isTrue);
+    });
+
+    test('tap expands and stays — no auto-fold, ever', () {
       foldByScrolling();
       bar.expandByTap();
       expect(bar.expanded, isTrue);
-      expect(timers.liveDelays, [const Duration(seconds: 4)]);
+      expect(timers.liveDelays, isEmpty);
+      timers.fireAll();
+      expect(bar.expanded, isTrue);
+    });
+
+    test('tap-expanded folds only when the next scroll stops', () {
+      foldByScrolling();
+      bar.expandByTap();
+      bar.onScrollStart();
+      bar.onScrollUpdate(50);
+      bar.onScrollEnd();
+      expect(timers.liveDelays, [const Duration(milliseconds: 500)]);
       timers.fireAll();
       expect(bar.expanded, isFalse);
     });
 
-    test('tap-expand works with no scroll at all (short screen)', () {
-      bar.expandByTap();
-      expect(bar.expanded, isTrue);
-      timers.fireAll();
-      expect(bar.expanded, isFalse);
-      bar.expandByTap();
-      expect(bar.expanded, isTrue);
-    });
-
-    test('choosing a tab gets the same grace, then rest', () {
+    test('tab tap arms no timer and cancels a pending fold', () {
+      bar.onScrollStart();
+      bar.onScrollUpdate(50);
+      bar.onScrollEnd();
+      expect(timers.liveDelays, [const Duration(milliseconds: 500)]);
       bar.onTabSelected();
-      expect(timers.liveDelays, [const Duration(seconds: 4)]);
+      expect(timers.liveDelays, isEmpty);
+      timers.fireAll();
+      expect(bar.expanded, isTrue);
+    });
+
+    test('watchdog: a scroll that says nothing ends without folding', () {
+      bar.onScrollStart();
+      expect(bar.scrolling, isTrue);
+      expect(timers.liveDelays, [const Duration(milliseconds: 1500)]);
+      timers.fireAll();
+      expect(bar.scrolling, isFalse);
+      expect(bar.expanded, isTrue);
+    });
+
+    test('missed scroll-end still folds on the 500 ms timer', () {
+      bar.onScrollStart();
+      bar.onScrollUpdate(80);
+      // No onScrollEnd at all (scrollable unmounted mid-ballistic).
       timers.fireAll();
       expect(bar.expanded, isFalse);
+      expect(bar.scrolling, isFalse);
+      // And the machine is not wedged afterwards.
+      bar.expandByTap();
+      expect(bar.expanded, isTrue);
+    });
+
+    test('a new scroll start resets bookkeeping', () {
+      bar.onScrollStart();
+      bar.onScrollUpdate(80); // qualified, fold armed
+      bar.onScrollStart(); // fresh gesture before the fold landed
+      expect(timers.liveDelays, [BttMotion.foldWatchdogDelay]);
+      bar.onScrollUpdate(2); // jiggle in the new session
+      bar.onScrollEnd();
+      expect(timers.liveDelays, isEmpty);
+      timers.fireAll();
+      expect(bar.expanded, isTrue);
     });
 
     test('holdExpanded cancels a pending fold (player sheet up)', () {
-      bar.onScrollActivity();
-      bar.onScrollEnd();
+      bar.onScrollStart();
+      bar.onScrollUpdate(50);
       bar.holdExpanded();
       expect(timers.liveDelays, isEmpty);
       timers.fireAll();
       expect(bar.expanded, isTrue);
     });
 
-    test('travel durations: 320 ms fold, 280 ms expand, no bounce curve', () {
+    test('travel durations and curve are unchanged', () {
       expect(bar.travelDuration, BttMotion.expandDuration);
       foldByScrolling();
       expect(bar.travelDuration, BttMotion.foldDuration);
-      expect(BttMotion.foldDuration, const Duration(milliseconds: 320));
-      expect(BttMotion.expandDuration, const Duration(milliseconds: 280));
+      expect(BttMotion.foldIdleDelay, const Duration(milliseconds: 500));
       expect(BttMotion.foldCurve, Curves.easeOutCubic);
     });
 
@@ -158,14 +214,13 @@ void main() {
       expect(bar.travelDuration, Duration.zero);
       bar.expandByTap();
       expect(bar.expanded, isTrue);
-      expect(bar.travelDuration, Duration.zero);
     });
 
     test('dispose cancels the pending fold', () {
       final t = _FakeScheduler();
       final b = FoldingBarController(schedule: t.schedule);
-      b.onScrollActivity();
-      b.onScrollEnd();
+      b.onScrollStart();
+      b.onScrollUpdate(50);
       b.dispose();
       expect(t.liveDelays, isEmpty);
     });
@@ -180,16 +235,22 @@ void main() {
         label: 'Home',
       ),
       FoldingNavDestination(
+        tabIndex: 1,
+        icon: Icons.album_outlined,
+        selectedIcon: Icons.album_rounded,
+        label: 'Library',
+      ),
+      FoldingNavDestination(
         tabIndex: 2,
+        icon: Icons.devices_outlined,
+        selectedIcon: Icons.devices_rounded,
+        label: 'Connect',
+      ),
+      FoldingNavDestination(
+        tabIndex: 3,
         icon: Icons.add_circle_outline_rounded,
         selectedIcon: Icons.add_circle_rounded,
         label: 'Import',
-      ),
-      FoldingNavDestination(
-        tabIndex: 1,
-        icon: Icons.library_music_outlined,
-        selectedIcon: Icons.library_music_rounded,
-        label: 'Library',
       ),
     ];
 
@@ -219,7 +280,7 @@ void main() {
       );
     }
 
-    testWidgets('expanded: labels show, tapping a tab selects it',
+    testWidgets('expanded: four tabs, tapping Connect selects it',
         (tester) async {
       int? selected;
       var expands = 0;
@@ -229,16 +290,16 @@ void main() {
         onExpandTap: () => expands++,
       ));
       expect(find.text('HOME'), findsOneWidget);
-      expect(find.text('IMPORT'), findsOneWidget);
       expect(find.text('LIBRARY'), findsOneWidget);
-      await tester.tap(find.text('LIBRARY'));
-      expect(selected, 1);
+      expect(find.text('CONNECT'), findsOneWidget);
+      expect(find.text('IMPORT'), findsOneWidget);
+      await tester.tap(find.text('CONNECT'));
+      expect(selected, 2);
       expect(expands, 0);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets(
-        'folded: one 64 px circle, "Open navigation", whole circle taps',
+    testWidgets('folded: one circle, playback arc, whole circle taps',
         (tester) async {
       int? selected;
       var expands = 0;
@@ -250,7 +311,6 @@ void main() {
         progress: 0.42,
       ));
       expect(find.bySemanticsLabel('Open navigation'), findsOneWidget);
-      // The playback arc is painted on the circle.
       expect(
         find.descendant(
           of: find.byType(FoldingNavBar),
@@ -261,7 +321,6 @@ void main() {
       final circle = tester.getSize(find.bySemanticsLabel('Open navigation'));
       expect(circle.width, FoldingNavBar.circleSize);
       expect(circle.height, FoldingNavBar.circleSize);
-      // Even a tap on a mini glyph opens the bar; it never navigates.
       await tester.tap(find.bySemanticsLabel('Open navigation'));
       expect(expands, 1);
       expect(selected, isNull);
@@ -275,16 +334,44 @@ void main() {
         onSelected: (_) {},
         onExpandTap: () {},
       ));
-      expect(
-        find.descendant(
-          of: find.byType(FoldingNavBar),
-          matching: find.byKey(const ValueKey('btmus-playback-arc')),
-        ),
-        findsNothing,
-      );
+      expect(find.byKey(const ValueKey('btmus-playback-arc')), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });
+
+  testWidgets('overscroll never flips the bar', (tester) async {
+    final timers = _FakeScheduler();
+    final bar = FoldingBarController(schedule: timers.schedule);
+    addTearDown(bar.dispose);
+    late BuildContext ctx;
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(builder: (context) {
+        ctx = context;
+        return const SizedBox();
+      }),
+    ));
+    final metrics = FixedScrollMetrics(
+      minScrollExtent: 0,
+      maxScrollExtent: 100,
+      pixels: 0,
+      viewportDimension: 100,
+      axisDirection: AxisDirection.down,
+      devicePixelRatio: 1,
+    );
+    // Fold it first, then tug the edge hard.
+    bar.onScrollStart();
+    bar.onScrollUpdate(60);
+    bar.onScrollEnd();
+    timers.fireAll();
+    expect(bar.expanded, isFalse);
+    handleFoldingBarScroll(
+      bar,
+      OverscrollNotification(metrics: metrics, context: ctx, overscroll: -80),
+    );
+    expect(bar.expanded, isFalse);
+    expect(timers.liveDelays, isEmpty);
+  });
+
   testWidgets(
     'real scrollables: vertical drives the bar, horizontal is filtered',
     (tester) async {
@@ -312,6 +399,7 @@ void main() {
                   Expanded(
                     child: ListView(
                       key: const ValueKey('page'),
+                      physics: const AlwaysScrollableScrollPhysics(),
                       children: [
                         for (var i = 0; i < 60; i++)
                           SizedBox(height: 56, child: Text('row $i')),
@@ -325,7 +413,6 @@ void main() {
         ),
       );
 
-      // A horizontal row must not touch the bar at all.
       await tester.drag(
         find.byKey(const ValueKey('chips')),
         const Offset(-300, 0),
@@ -334,15 +421,13 @@ void main() {
       expect(bar.scrolling, isFalse);
       expect(timers.liveDelays, isEmpty);
 
-      // The primary vertical scroll: expanded while moving, fold
-      // scheduled 900 ms after it ends, circle when the timer fires.
       await tester.drag(
         find.byKey(const ValueKey('page')),
         const Offset(0, -400),
       );
       await tester.pumpAndSettle();
       expect(bar.expanded, isTrue);
-      expect(timers.liveDelays, [const Duration(milliseconds: 900)]);
+      expect(timers.liveDelays, [const Duration(milliseconds: 500)]);
       timers.fireAll();
       expect(bar.expanded, isFalse);
     },

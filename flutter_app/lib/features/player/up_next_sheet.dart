@@ -127,8 +127,7 @@ class UpNextSheet extends ConsumerWidget {
                           builder: (context, trackSnap) {
                             final currentId = trackSnap.data?.id;
                             return ReorderableListView.builder(
-                              padding:
-                                  const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                              padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
                               // No default handles: each row owns its drag
                               // handle (ReorderableDragStartListener) so a
                               // vertical drag starting anywhere else still
@@ -254,6 +253,7 @@ class _QueueRow extends StatelessWidget {
         leading: BttArtwork(
           artworkPath: track.artworkPath,
           artworkUrl: track.artworkUrl,
+          seed: track.id,
           size: 44,
           radius: 10,
         ),
@@ -263,8 +263,7 @@ class _QueueRow extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
-            color:
-                isCurrent ? BttColors.accentPink : BttColors.textPrimary,
+            color: isCurrent ? BttColors.accentPink : BttColors.textPrimary,
           ),
         ),
         subtitle: Text(

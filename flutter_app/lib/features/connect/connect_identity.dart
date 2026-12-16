@@ -29,7 +29,9 @@ const String connectIdAlphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 String generateConnectId({Random? random}) {
   final r = random ?? Random.secure();
   final chars = List<String>.generate(
-      20, (_) => connectIdAlphabet[r.nextInt(connectIdAlphabet.length)]);
+    20,
+    (_) => connectIdAlphabet[r.nextInt(connectIdAlphabet.length)],
+  );
   final groups = [
     for (var i = 0; i < 20; i += 4) chars.sublist(i, i + 4).join(),
   ];
@@ -57,6 +59,7 @@ class ConnectIdentity {
   static const String idKey = 'btmu_connect_id';
   static const String deviceIdKey = 'btmu_connect_device_id';
   static const String deviceNameKey = 'btmu_connect_device_name';
+  static const String shareLibraryKey = 'btmu_connect_share_library';
 
   final ConnectKeyValueStore _store;
   final Random _random;
@@ -84,6 +87,16 @@ class ConnectIdentity {
     return id;
   }
 
+  /// "Share my library with paired phones" (3.2). Default ON by Ahmed's
+  /// decision: only a phone holding the permanent ID can ever ask, and
+  /// the Connect screen carries the toggle plus the trusted-Wi-Fi line.
+  /// Only an explicit saved '0' turns it off.
+  Future<bool> shareLibrary() async =>
+      (await _store.read(shareLibraryKey)) != '0';
+
+  Future<void> saveShareLibrary(bool value) =>
+      _store.write(shareLibraryKey, value ? '1' : '0');
+
   Future<String?> deviceName() async {
     final name = (await _store.read(deviceNameKey))?.trim();
     return name == null || name.isEmpty ? null : name;
@@ -95,7 +108,9 @@ class ConnectIdentity {
       await _store.delete(deviceNameKey);
     } else {
       await _store.write(
-          deviceNameKey, trimmed.substring(0, min(trimmed.length, 40)));
+        deviceNameKey,
+        trimmed.substring(0, min(trimmed.length, 40)),
+      );
     }
   }
 }

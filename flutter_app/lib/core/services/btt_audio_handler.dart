@@ -15,6 +15,7 @@ import '../storage/secure_credentials_store.dart';
 import '../utilities/crossfade_trigger.dart';
 import '../utilities/traversal_order.dart';
 import '../utilities/volume_dsp_math.dart';
+import 'earphone_click_counter.dart';
 import 'ios_audio_bridge.dart';
 
 // Phase 3 — BttAudioHandler is the single Dart-side writer of playback
@@ -76,6 +77,10 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   AudioProcessingState _processingState = AudioProcessingState.idle;
 
   Timer? _checkpointTimer;
+
+  /// Android earphone-button press counter (3.2). Built lazily on the
+  /// first Android media press; iOS never touches it.
+  EarphoneClickCounter? _earphoneClicks;
   StreamSubscription<PlaybackEvent>? _eventSub;
   StreamSubscription<Duration>? _posSub;
   StreamSubscription<PlayerState>? _stateSub;
@@ -1045,6 +1050,73 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     await _primaryPlayer.seek(position);
   }
 
+  /// Earphone / media buttons (3.2).
+  ///
+  /// iOS is untouched: the operating system already turns headset
+  /// clicks into toggle / next / previous before the app sees them,
+  /// so the default handler is exactly right there.
+  ///
+  /// Android delivers every headset-hook press raw, and the default
+  /// toggled play/pause on each one — double and triple presses could
+  /// never do anything. Here a media press goes through
+  /// [EarphoneClickCounter] (~450 ms window): one press plays or
+  /// pauses, two go to the next song, three jump 30 seconds forward
+  /// in the song, four or more clamp to triple. Dedicated
+  /// next/previous keycodes (Bluetooth AVRCP) act at once and drop
+  /// any pending burst. With no queue there is nothing to skip or
+  /// seek in, so the press is not delayed at all.
+  @override
+  Future<void> click([MediaButton button = MediaButton.media]) async {
+    if (!Platform.isAndroid) {
+      await super.click(button);
+      return;
+    }
+    switch (button) {
+      case MediaButton.next:
+        _earphoneClicks?.cancel();
+        await skipToNext();
+      case MediaButton.previous:
+        _earphoneClicks?.cancel();
+        await skipToPrevious();
+      case MediaButton.media:
+        if (_trackQueue.isEmpty) {
+          await super.click(button);
+          return;
+        }
+        (_earphoneClicks ??= EarphoneClickCounter(
+          onAction: (action) => unawaited(_runEarphoneAction(action)),
+        ))
+            .press();
+    }
+  }
+
+  Future<void> _runEarphoneAction(EarphoneClickAction action) async {
+    switch (action) {
+      case EarphoneClickAction.togglePlayPause:
+        if (playbackState.value.playing) {
+          await pause();
+        } else {
+          await play();
+        }
+      case EarphoneClickAction.nextTrack:
+        await skipToNext();
+      case EarphoneClickAction.seekForward30:
+        // "Fast move forward song": +30 s inside the track, never
+        // past its end — seeking to the end completes it exactly as
+        // playing to the end would.
+        final target =
+            _primaryPlayer.position + const Duration(seconds: 30);
+        final duration = _primaryPlayer.duration;
+        await seek(duration != null && target > duration ? duration : target);
+    }
+  }
+
+  @override
+  Future<void> stop() async {
+    _earphoneClicks?.cancel();
+    await super.stop();
+  }
+
   @override
   Future<void> skipToNext() async {
     if (_trackQueue.isEmpty) return;
@@ -1172,6 +1244,7 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   }
 
   Future<void> dispose() async {
+    _earphoneClicks?.cancel();
     _checkpointTimer?.cancel();
     await _eventSub?.cancel();
     await _posSub?.cancel();

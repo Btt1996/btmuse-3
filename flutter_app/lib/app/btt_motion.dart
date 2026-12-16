@@ -69,18 +69,22 @@ class BttMotion {
   /// Easing for press-scale micro-interactions (snappy return).
   static const Curve microCurve = Curves.easeOut;
 
-  // -- Folding navigation bar (3.1) ----------------------------------------
-  // Ahmed's spec: scrolling shows the full pill, stopping folds it into
-  // one circle, tapping the circle brings the pill back. Same one easing
-  // family as everything else — no bounce, no overshoot.
+  // -- Folding navigation bar (3.2, deterministic) -------------------------
+  // One rule a user can state: "it folds half a second after the list
+  // stops moving; tapping brings it back until I scroll again." One timer
+  // only — the 3.1 hidden 900 ms / 4 s pair is gone.
 
-  /// Idle time after a scroll ends before the bar folds.
-  static const Duration foldIdleDelay = Duration(milliseconds: 900);
+  /// Fold exactly this long after the LAST scroll update (momentum keeps
+  /// retriggering it, so a fling and a slow drag fold identically).
+  static const Duration foldIdleDelay = Duration(milliseconds: 500);
 
-  /// Grace after a tap-expand (or a tab choice) before folding again.
-  /// Longer than [foldIdleDelay] on purpose: the user just asked for the
-  /// bar, so it must stay long enough to choose a tab calmly.
-  static const Duration expandGraceDelay = Duration(seconds: 4);
+  /// Accumulated scroll distance before a gesture counts as scrolling.
+  /// A 1 px jiggle never expands the circle and never arms a fold.
+  static const double foldScrollThreshold = 8;
+
+  /// A scroll that starts and then says nothing for this long is treated
+  /// as ended (missed scroll-end watchdog; it never folds by itself).
+  static const Duration foldWatchdogDelay = Duration(milliseconds: 1500);
 
   /// Pill → circle.
   static const Duration foldDuration = Duration(milliseconds: 320);

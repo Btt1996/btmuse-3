@@ -1,10 +1,14 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:btmu/app/btt_page_route.dart';
+import 'package:btmu/app/platform_copy.dart';
 import 'package:btmu/app/providers/app_providers.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
+import 'package:btmu/core/errors/app_failure.dart';
 import 'package:btmu/data/repositories/library_repository.dart';
 import 'package:btmu/features/player/mini_player.dart';
+import 'package:btmu/features/telegram/bot_link_screen.dart';
 import 'package:btmu/features/telegram/telegram_service.dart';
 
 class TelegramScreen extends ConsumerStatefulWidget {
@@ -20,6 +24,10 @@ class _TelegramScreenState extends ConsumerState<TelegramScreen> {
   List<TelegramAudioEntry> _entries = [];
   bool _loading = false;
   String? _error;
+  // 3.2: a secure-storage refusal is a warning beside a working
+  // scan, never the reason the scan did not run.
+  String? _warning;
+  bool _scanned = false;
   // v3.0.5, item 11: import feedback is an inline line, never a
   // SnackBar overlaying the player.
   String? _status;
@@ -38,9 +46,20 @@ class _TelegramScreenState extends ConsumerState<TelegramScreen> {
   }
 
   Future<void> _loadSavedToken() async {
-    final saved = await ref.read(credentialsStoreProvider).getTelegramToken();
-    if (saved != null && saved.isNotEmpty && mounted) {
-      _tokenCtrl.text = saved;
+    try {
+      final saved = await ref.read(credentialsStoreProvider).getTelegramToken();
+      if (saved != null && saved.isNotEmpty && mounted) {
+        _tokenCtrl.text = saved;
+      }
+    } catch (_) {
+      // Unreadable secure storage (keystore state, a restored backup):
+      // say so and let the token be pasted again. The exception itself
+      // is never shown — it names storage internals, not a next step.
+      if (mounted) {
+        setState(
+          () => _warning = PlatformCopy.current.savedTokenUnreadableWarning,
+        );
+      }
     }
   }
 
@@ -51,24 +70,35 @@ class _TelegramScreenState extends ConsumerState<TelegramScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _warning = null;
     });
 
     try {
       final tg = ref.read(telegramServiceProvider);
       final identity = await tg.validateBotToken(token);
-      await ref.read(credentialsStoreProvider).setTelegramToken(token);
+      // Saving the token must never block the scan (3.2): a keystore
+      // refusal used to throw here, after a successful verify, and
+      // the audio was never even asked for.
+      String? warning;
+      try {
+        await ref.read(credentialsStoreProvider).setTelegramToken(token);
+      } catch (_) {
+        warning = PlatformCopy.current.tokenNotSavedWarning;
+      }
       final messages = await tg.fetchAccessibleAudioMessages(token);
       if (mounted) {
         setState(() {
           _identity = identity;
           _entries = messages;
+          _warning = warning;
+          _scanned = true;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
           _identity = null;
-          _error = e.toString();
+          _error = e is AppFailure ? e.message : 'Telegram scan failed: $e';
         });
       }
     } finally {
@@ -92,13 +122,19 @@ class _TelegramScreenState extends ConsumerState<TelegramScreen> {
       setState(() {
         _progressByFileId.remove(entry.fileId);
         _entries = _entries
-            .map((e) => e.fileId == entry.fileId ? e.copyWith(alreadyInLibrary: true) : e)
+            .map(
+              (e) => e.fileId == entry.fileId
+                  ? e.copyWith(alreadyInLibrary: true)
+                  : e,
+            )
             .toList();
       });
     }
 
     try {
-      final track = await ref.read(telegramServiceProvider).downloadAndImportAudio(
+      final track = await ref
+          .read(telegramServiceProvider)
+          .downloadAndImportAudio(
             botToken: token,
             entry: entry,
             cancelToken: cancelToken,
@@ -120,12 +156,15 @@ class _TelegramScreenState extends ConsumerState<TelegramScreen> {
       // "already in library", never as a download failure, and mark the
       // entry so the list stops offering a re-download.
       markImported();
-      return (outcome: TelegramBatchOutcome.alreadyInLibrary, status: e.message);
+      return (
+        outcome: TelegramBatchOutcome.alreadyInLibrary,
+        status: e.message,
+      );
     } catch (e) {
       if (mounted) setState(() => _progressByFileId.remove(entry.fileId));
       return (
         outcome: TelegramBatchOutcome.failed,
-        status: 'Telegram download failed: $e',
+        status: e is AppFailure ? e.message : 'Telegram download failed: $e',
       );
     } finally {
       _tokens.remove(entry.fileId);
@@ -174,8 +213,10 @@ class _TelegramScreenState extends ConsumerState<TelegramScreen> {
       outcomes.add(result.outcome);
       if (mounted) {
         final s = summarizeTelegramBatch(outcomes);
-        setState(() => _status =
-            'Download All: ${s.imported} imported, ${s.alreadyInLibrary} already in library, ${s.failed} failed (${outcomes.length}/${targets.length}).');
+        setState(
+          () => _status =
+              'Download All: ${s.imported} imported, ${s.alreadyInLibrary} already in library, ${s.failed} failed (${outcomes.length}/${targets.length}).',
+        );
       }
     }
     if (mounted) {
@@ -218,7 +259,7 @@ class _TelegramScreenState extends ConsumerState<TelegramScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Bot Token (Stored in iOS Keychain)',
+                  PlatformCopy.current.botTokenTitle,
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 8),
@@ -245,12 +286,17 @@ class _TelegramScreenState extends ConsumerState<TelegramScreen> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.sync_rounded),
-                  label: Text(_loading ? 'Scanning Bot Updates...' : 'Verify Bot & Scan Audio'),
+                  label: Text(
+                    _loading
+                        ? 'Scanning Bot Updates...'
+                        : 'Verify Bot & Scan Audio',
+                  ),
                 ),
                 const SizedBox(height: 10),
                 Text(
                   'Token verification checks bot identity via getMe only. Downloading requires accessible audio messages ≤ 20 MB per Telegram Bot API limits.',
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 12),
+                  style: Theme.of(context).textTheme.bodyMedium
+                      ?.copyWith(fontSize: 12),
                 ),
               ],
             ),
@@ -279,7 +325,8 @@ class _TelegramScreenState extends ConsumerState<TelegramScreen> {
                       const SizedBox(height: 4),
                       Text(
                         'The bot only sees audio sent directly to it, or posted in channels where it is an admin. It cannot read arbitrary public channels. To import from your own channel, add the bot as an admin there — or forward the audio to the bot.',
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 12.5),
+                        style: Theme.of(context).textTheme.bodyMedium
+                            ?.copyWith(fontSize: 12.5),
                       ),
                     ],
                   ),
@@ -291,23 +338,33 @@ class _TelegramScreenState extends ConsumerState<TelegramScreen> {
             const SizedBox(height: 12),
             Text(_error!, style: TextStyle(color: BttColors.danger)),
           ],
+          if (_warning != null) ...[
+            const SizedBox(height: 12),
+            Text(_warning!, style: TextStyle(color: BttColors.warning)),
+          ],
           if (_status != null) ...[
             const SizedBox(height: 12),
             Text(
               _status!,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: BttColors.accentPink,
-                  ),
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(color: BttColors.accentPink),
             ),
           ],
           if (_identity != null) ...[
             const SizedBox(height: 14),
             ListTile(
               tileColor: BttColors.bgCardHighlight,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              leading: Icon(Icons.verified_user_rounded, color: BttColors.success),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+              leading: Icon(
+                Icons.verified_user_rounded,
+                color: BttColors.success,
+              ),
               title: Text('@${_identity!.username}'),
-              subtitle: Text('${_identity!.firstName} · ${_entries.length} audio file(s) found'),
+              subtitle: Text(
+                '${_identity!.firstName} · ${_entries.length} audio file(s) found',
+              ),
             ),
           ],
           if (_entries.isNotEmpty) ...[
@@ -322,7 +379,9 @@ class _TelegramScreenState extends ConsumerState<TelegramScreen> {
                 minimumSize: const Size.fromHeight(48),
               ),
               icon: Icon(
-                _downloadingAll ? Icons.close_rounded : Icons.download_for_offline_rounded,
+                _downloadingAll
+                    ? Icons.close_rounded
+                    : Icons.download_for_offline_rounded,
               ),
               label: Text(
                 _downloadingAll
@@ -331,6 +390,31 @@ class _TelegramScreenState extends ConsumerState<TelegramScreen> {
               ),
             ),
           ],
+          if (_scanned && _identity != null && _entries.isEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              telegramEmptyQueueNote,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ],
+          const SizedBox(height: 16),
+          // The download bot lives inside Telegram (3.2: Import is
+          // five rows, and this is the Telegram one).
+          ListTile(
+            tileColor: BttColors.bgCard,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            leading: Icon(Icons.smart_toy_outlined, color: BttColors.gold),
+            title: const Text('Import via download bot'),
+            subtitle: const Text(
+              'Hand a link to your own bot and import the file it returns.',
+            ),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => Navigator.of(context).push(
+              BttPageRoute<void>(builder: (_) => const BotLinkImportScreen()),
+            ),
+          ),
           const SizedBox(height: 16),
           TelegramAudioEntryList(
             entries: _entries,
@@ -381,7 +465,10 @@ class TelegramAudioEntryList extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(entry.title, style: Theme.of(context).textTheme.titleMedium),
+                          Text(
+                            entry.title,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
                           const SizedBox(height: 2),
                           Text(
                             '${entry.performer} · ${entry.chatTitle} · $mb MB'
@@ -397,12 +484,18 @@ class TelegramAudioEntryList extends StatelessWidget {
                       Icon(Icons.block_rounded, color: BttColors.danger)
                     else if (progress == null)
                       IconButton(
-                        icon: Icon(Icons.download_rounded, color: BttColors.accentPink),
+                        icon: Icon(
+                          Icons.download_rounded,
+                          color: BttColors.accentPink,
+                        ),
                         onPressed: () => onDownload(entry),
                       )
                     else
                       IconButton(
-                        icon: Icon(Icons.close_rounded, color: BttColors.warning),
+                        icon: Icon(
+                          Icons.close_rounded,
+                          color: BttColors.warning,
+                        ),
                         onPressed: () => onCancel(entry),
                       ),
                   ],

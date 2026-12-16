@@ -43,6 +43,11 @@ class LocalDatabase {
   /// Telegram all assume a track is audio. Purely additive (one new
   /// table + two indexes); every existing table and row is untouched,
   /// so a v5 library upgrades without losing anything.
+  /// 3.2 note: `download_tasks` (and its v5 payload migration) stays
+  /// in the schema untouched even though the download-queue code was
+  /// deleted with the discovery features. An unused table is harmless;
+  /// dropping it would need a version bump and a destructive migration
+  /// for zero user benefit, and keeping it makes a downgrade safe.
   static const int schemaVersion = 6;
 
   Database? _db;

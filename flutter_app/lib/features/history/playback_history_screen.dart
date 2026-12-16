@@ -7,8 +7,7 @@ import 'package:btmu/data/models/track.dart';
 
 /// Dedicated playback-history screen (Phase 6, item 27).
 ///
-/// Flutter had download history (`HistoryRepository` /
-/// `DownloadHistoryScreen`) and a Home "Recently Played" strip built
+/// Flutter had a Home "Recently Played" strip built
 /// from `lastPlayedAtMs`, but no screen listing everything played. This
 /// is that screen: every track with a `lastPlayedAtMs`, newest first,
 /// tap-to-play, and a confirmed clear.
@@ -172,6 +171,7 @@ class _HistoryRow extends StatelessWidget {
           child: Row(
             children: [
               BttArtwork(
+                seed: track.id,
                 artworkPath: track.artworkPath,
                 artworkUrl: track.artworkUrl,
                 size: 52,

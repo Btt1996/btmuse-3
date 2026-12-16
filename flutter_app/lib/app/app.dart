@@ -10,7 +10,9 @@ import 'package:btmu/app/theme/btt_theme.dart';
 import 'package:btmu/app/widgets/folding_nav_bar.dart';
 import 'package:btmu/core/deep_link.dart';
 import 'package:btmu/data/models/track.dart';
+import 'package:btmu/features/connect/connect_offer_dialog.dart';
 import 'package:btmu/features/connect/connect_providers.dart';
+import 'package:btmu/features/connect/connect_screen.dart';
 import 'package:btmu/features/home/home_screen.dart';
 import 'package:btmu/features/import_center/import_center_screen.dart';
 import 'package:btmu/features/library/library_screen.dart';
@@ -121,8 +123,7 @@ class _DeepLinkBootstrapState extends ConsumerState<DeepLinkBootstrap> {
       if (shuffle) {
         await handler.setShuffleMode(AudioServiceShuffleMode.all);
       }
-      await handler.setTrackQueueAndPlay(tracks,
-          sourceLabel: 'Siri: $playlistName');
+      await handler.setTrackQueueAndPlay(tracks, sourceLabel: playlistName);
       return;
     }
     if (shuffle) {
@@ -145,15 +146,16 @@ class AppShell extends ConsumerStatefulWidget {
 
 class _AppShellState extends ConsumerState<AppShell>
     with SingleTickerProviderStateMixin {
-  // v3.0.5, item 15: three tabs only. X1/X2 are pushed routes (from
-  // Home / Import Center) and Playlists lives inside Library.
+  // 3.2: four tabs in mockup order — Home, Library, Connect, Import.
+  // Playlists lives inside Library.
   static const _screens = <Widget>[
     HomeScreen(),
     LibraryScreen(),
+    ConnectScreen(),
     ImportCenterScreen(),
   ];
 
-  /// 3.1 folding bar: one state machine, one animation. The mini-player
+  /// Folding bar (3.2 deterministic): one state machine, one animation. The mini-player
   /// and the bar are driven by this same controller, so nothing jumps —
   /// the strip sinks and fades as the pill closes into its circle, and
   /// the circle carries the gradient playback arc.
@@ -222,75 +224,83 @@ class _AppShellState extends ConsumerState<AppShell>
     final tabIdx =
         ref.watch(currentTabIndexProvider).clamp(0, _screens.length - 1);
 
-    return Scaffold(
-      body: Stack(
-        children: [
-          NotificationListener<ScrollNotification>(
-            onNotification: (n) => handleFoldingBarScroll(_folding, n),
-            child: IndexedStack(
-              index: tabIdx,
-              children: _screens,
-            ),
-          ),
-          // Mini-player + folding bar, one controller. Both stay inside
-          // AppShell (below the Navigator) so the Hero artwork morph to
-          // FullScreenPlayer keeps working; the mini-player is never
-          // removed from the tree, only folded away.
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 12,
-            child: AnimatedBuilder(
-              animation: _barAnimation,
-              child: MiniPlayer(
-                // Hold the bar open under the player sheet so the Hero
-                // always lands on a visible mini-player; grace on close.
-                onPlayerOpened: _folding.holdExpanded,
-                onPlayerClosed: _folding.onTabSelected,
+    // 3.2 Connect push consent from anywhere: one listener around the
+    // home scaffold (static guard in the dialog keeps it to one dialog
+    // even though Connect screens mount their own). Backgrounded app =
+    // the offer times out unanswered; no notification machinery in 3.2.
+    return ConnectOfferListener(
+      service: ref.watch(connectServiceProvider),
+      child: Scaffold(
+        body: Stack(
+          children: [
+            NotificationListener<ScrollNotification>(
+              onNotification: (n) => handleFoldingBarScroll(_folding, n),
+              child: IndexedStack(
+                index: tabIdx,
+                children: _screens,
               ),
-              builder: (context, miniPlayer) {
-                final t = _barAnimation.value.clamp(0.0, 1.0);
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ClipRect(
-                      child: Align(
-                        alignment: Alignment.bottomCenter,
-                        heightFactor: t,
-                        child: Opacity(
-                          opacity: ((t - 0.2) / 0.8).clamp(0.0, 1.0),
-                          child: IgnorePointer(
-                            ignoring: t < 0.5,
-                            child: miniPlayer,
+            ),
+            // Mini-player + folding bar, one controller. Both stay inside
+            // AppShell (below the Navigator) so the Hero artwork morph to
+            // FullScreenPlayer keeps working; the mini-player is never
+            // removed from the tree, only folded away.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 12,
+              child: AnimatedBuilder(
+                animation: _barAnimation,
+                child: MiniPlayer(
+                  // Hold the bar open under the player sheet so the Hero
+                  // always lands on a visible mini-player. On close it
+                  // simply stays — no timer; the next scroll-stop folds it.
+                  onPlayerOpened: _folding.holdExpanded,
+                  onPlayerClosed: _folding.holdExpanded,
+                ),
+                builder: (context, miniPlayer) {
+                  final t = _barAnimation.value.clamp(0.0, 1.0);
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ClipRect(
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          heightFactor: t,
+                          child: Opacity(
+                            opacity: ((t - 0.2) / 0.8).clamp(0.0, 1.0),
+                            child: IgnorePointer(
+                              ignoring: t < 0.5,
+                              child: miniPlayer,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: _FoldingBarWithProgress(
-                        expansion: t,
-                        selectedIndex: tabIdx,
-                        onSelected: (idx) {
-                          // One light tick per real tab change only.
-                          if (idx != tabIdx) HapticFeedback.selectionClick();
-                          ref.read(currentTabIndexProvider.notifier).state =
-                              idx;
-                          _folding.onTabSelected();
-                        },
-                        onExpandTap: () {
-                          // Haptic on expand only — never on scroll/fold.
-                          HapticFeedback.lightImpact();
-                          _folding.expandByTap();
-                        },
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: _FoldingBarWithProgress(
+                          expansion: t,
+                          selectedIndex: tabIdx,
+                          onSelected: (idx) {
+                            // One light tick per real tab change only.
+                            if (idx != tabIdx) HapticFeedback.selectionClick();
+                            ref.read(currentTabIndexProvider.notifier).state =
+                                idx;
+                            _folding.onTabSelected();
+                          },
+                          onExpandTap: () {
+                            // Haptic on expand only — never on scroll/fold.
+                            HapticFeedback.lightImpact();
+                            _folding.expandByTap();
+                          },
+                        ),
                       ),
-                    ),
-                  ],
-                );
-              },
+                    ],
+                  );
+                },
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -311,7 +321,7 @@ class _FoldingBarWithProgress extends ConsumerWidget {
     required this.onExpandTap,
   });
 
-  // Pill order Home / Import / Library; indices follow [BttTab].
+  // Pill order Home / Library / Connect / Import; indices follow [BttTab].
   static const _destinations = <FoldingNavDestination>[
     FoldingNavDestination(
       tabIndex: BttTab.home,
@@ -320,16 +330,22 @@ class _FoldingBarWithProgress extends ConsumerWidget {
       label: 'Home',
     ),
     FoldingNavDestination(
+      tabIndex: BttTab.library,
+      icon: Icons.album_outlined,
+      selectedIcon: Icons.album_rounded,
+      label: 'Library',
+    ),
+    FoldingNavDestination(
+      tabIndex: BttTab.connect,
+      icon: Icons.devices_outlined,
+      selectedIcon: Icons.devices_rounded,
+      label: 'Connect',
+    ),
+    FoldingNavDestination(
       tabIndex: BttTab.importCenter,
       icon: Icons.add_circle_outline_rounded,
       selectedIcon: Icons.add_circle_rounded,
       label: 'Import',
-    ),
-    FoldingNavDestination(
-      tabIndex: BttTab.library,
-      icon: Icons.library_music_outlined,
-      selectedIcon: Icons.library_music_rounded,
-      label: 'Library',
     ),
   ];
 

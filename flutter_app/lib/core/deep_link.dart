@@ -62,7 +62,10 @@ BttDeepLinkAction parseBttDeepLink(String raw) {
   }
 }
 
-/// Method-channel bridge to the iOS Runner (`AppDelegate.swift`).
+/// Method-channel bridge to the native side (`AppDelegate.swift` on
+/// iOS, `MainActivity.kt` on Android — implemented there in 3.2; before
+/// that the channel simply did not exist on Android and every call
+/// threw `MissingPluginException`).
 ///
 /// Channel `btmu/native_bridge`:
 ///   - Dart → native `getInitialLink`: the link that cold-launched the
@@ -92,10 +95,36 @@ class BttNativeBridge {
       return await _channel.invokeMethod<String>('getInitialLink');
     } on PlatformException {
       return null;
+    } on MissingPluginException {
+      // A build whose native side has no bridge (Android before 3.2):
+      // no initial link, never an uncaught throw at startup.
+      // MissingPluginException is NOT a PlatformException.
+      return null;
     }
   }
 
+  /// Opens [url] outside the app. Throws [NativeBridgeUnavailable]
+  /// when this build has no bridge at all, and lets a native
+  /// [PlatformException] (bad URL, no app can open it) through with
+  /// its own code, so callers can say which step failed instead of
+  /// showing a raw plugin exception.
   Future<void> openExternalUrl(String url) async {
-    await _channel.invokeMethod<void>('openExternalUrl', {'url': url});
+    try {
+      await _channel.invokeMethod<void>('openExternalUrl', {'url': url});
+    } on MissingPluginException {
+      throw const NativeBridgeUnavailable();
+    }
   }
+}
+
+/// This build's native side does not implement `btmu/native_bridge`.
+/// Should not happen from 3.2 on (both platforms implement it); kept
+/// so a missing bridge is a clear sentence, not a raw
+/// `MissingPluginException` on screen.
+class NativeBridgeUnavailable implements Exception {
+  const NativeBridgeUnavailable();
+
+  @override
+  String toString() =>
+      'This build cannot open links in other apps (native bridge missing).';
 }

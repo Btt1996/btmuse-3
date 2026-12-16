@@ -54,7 +54,8 @@ class _MetadataEditorSheetState extends State<MetadataEditorSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Edit Track Metadata', style: Theme.of(context).textTheme.titleLarge),
+          Text('Edit Track Metadata',
+              style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 16),
           TextField(
             controller: _titleCtrl,
@@ -91,7 +92,9 @@ class _MetadataEditorSheetState extends State<MetadataEditorSheet> {
                       album: _albumCtrl.text.trim().isEmpty
                           ? 'Single'
                           : _albumCtrl.text.trim(),
-                      genre: _genreCtrl.text.trim().isEmpty ? null : _genreCtrl.text.trim(),
+                      genre: _genreCtrl.text.trim().isEmpty
+                          ? null
+                          : _genreCtrl.text.trim(),
                     );
                     await widget.onSave(updated);
                     if (context.mounted) Navigator.of(context).pop();

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:btmu/app/platform_copy.dart';
 import 'package:btmu/app/providers/app_providers.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
 import 'package:btmu/core/utilities/volume_dsp_math.dart';
@@ -238,9 +239,9 @@ class _AudioSettingsScreenState extends ConsumerState<AudioSettingsScreen> {
                 children: [
                   Icon(Icons.hearing_rounded, color: BttColors.warning),
                   const SizedBox(width: 12),
-                  const Expanded(
-                    child: const Text(
-                      'Prolonged high-SPL listening over headphones can cause hearing fatigue. iOS hardware & Headphone Safety limits still govern final speaker/DAC voltage.',
+                  Expanded(
+                    child: Text(
+                      PlatformCopy.current.hearingSafetyNote,
                       style: const TextStyle(fontSize: 12.5),
                     ),
                   ),

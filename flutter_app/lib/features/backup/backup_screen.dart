@@ -4,19 +4,21 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:btmu/app/platform_copy.dart';
 import 'package:btmu/app/providers/app_providers.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
 import 'package:btmu/features/backup/backup_service.dart';
 
-/// Backup & Restore screen — also the Library File for iCloud Drive.
+/// Backup & Restore screen — also the single library file.
 ///
 /// Flow (mirrors the Swift reference):
 /// * Export — one `.btmu` library file (JSON content: the whole library
 ///   as metadata + playlist structure, no audio). Saved through the
 ///   system save dialog (`FilePicker.saveFile` — `share_plus` is not a
-///   dependency), so the user can save it to iCloud Drive and open it on
-///   another device. This is a MANUAL file you save/open — there is no
-///   automatic sync and no CloudKit in this unsigned app.
+///   dependency), so the user can save it where they keep files and open
+///   it on another device. This is a MANUAL file you save/open — there
+///   is no automatic sync in this app. Per-platform wording lives in
+///   `PlatformCopy`.
 /// * Import — pick a `.btmu` library file (older `.json` backups still
 ///   work), see a preview (counts, playlist names, missing-audio
 ///   warnings) and only then tap an explicit confirm button; nothing is
@@ -213,17 +215,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Export library file to iCloud Drive',
+                  PlatformCopy.current.exportLibraryFileTitle,
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Save the single .btmu library file to iCloud Drive, then open '
-                  'it on another device to restore your library and playlists. '
-                  'The file holds the library and playlists only — audio is NOT '
-                  'in the file, so songs re-download from their sources on the '
-                  'other device. This is a manual file you save and open yourself: '
-                  'there is no automatic sync and no CloudKit in this app.',
+                  PlatformCopy.current.exportLibraryFileBody,
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
               ],
@@ -237,7 +234,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             leading: Icon(Icons.file_upload_rounded, color: BttColors.accentPink),
             title: const Text('Export Library File'),
-            subtitle: const Text('Save the whole library as one .btmu file — put it in iCloud Drive'),
+            subtitle: Text(PlatformCopy.current.exportLibraryFileSubtitle),
             trailing: _busy
                 ? const SizedBox(
                     width: 20,

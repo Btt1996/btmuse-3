@@ -1,8 +1,10 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:btmu/app/platform_copy.dart';
 import 'package:btmu/app/providers/app_providers.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
+import 'package:btmu/core/errors/app_failure.dart';
 import 'package:btmu/data/repositories/library_repository.dart';
 import 'package:btmu/features/player/mini_player.dart';
 import 'package:btmu/features/telegram/telegram_screen.dart';
@@ -22,7 +24,8 @@ class BotLinkImportScreen extends ConsumerStatefulWidget {
   const BotLinkImportScreen({super.key});
 
   @override
-  ConsumerState<BotLinkImportScreen> createState() => _BotLinkImportScreenState();
+  ConsumerState<BotLinkImportScreen> createState() =>
+      _BotLinkImportScreenState();
 }
 
 class _BotLinkImportScreenState extends ConsumerState<BotLinkImportScreen> {
@@ -35,6 +38,7 @@ class _BotLinkImportScreenState extends ConsumerState<BotLinkImportScreen> {
   bool _polling = false;
   bool _downloadingAll = false;
   String? _error;
+  String? _warning;
   // v3.0.5, item 11: import feedback is an inline line, never a
   // SnackBar overlaying the player.
   String? _status;
@@ -54,9 +58,29 @@ class _BotLinkImportScreenState extends ConsumerState<BotLinkImportScreen> {
   }
 
   Future<void> _loadSavedToken() async {
-    final saved = await ref.read(credentialsStoreProvider).getBotLinkToken();
-    if (saved != null && saved.isNotEmpty && mounted) {
-      _tokenCtrl.text = saved;
+    try {
+      final saved = await ref.read(credentialsStoreProvider).getBotLinkToken();
+      if (saved != null && saved.isNotEmpty && mounted) {
+        _tokenCtrl.text = saved;
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _warning = PlatformCopy.current.savedTokenUnreadableWarning,
+        );
+      }
+    }
+  }
+
+  /// Remembering the token is best-effort (3.2): a secure-storage
+  /// refusal warns, it never blocks verifying or sending.
+  Future<void> _rememberToken(String token) async {
+    try {
+      await ref.read(credentialsStoreProvider).setBotLinkToken(token);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _warning = PlatformCopy.current.tokenNotSavedWarning);
+      }
     }
   }
 
@@ -68,9 +92,10 @@ class _BotLinkImportScreenState extends ConsumerState<BotLinkImportScreen> {
       _error = null;
     });
     try {
-      final username =
-          await ref.read(botLinkServiceProvider).resolveBotUsername(token);
-      await ref.read(credentialsStoreProvider).setBotLinkToken(token);
+      final username = await ref
+          .read(botLinkServiceProvider)
+          .resolveBotUsername(token);
+      await _rememberToken(token);
       if (mounted) {
         setState(() {
           _botUsername = username;
@@ -81,7 +106,7 @@ class _BotLinkImportScreenState extends ConsumerState<BotLinkImportScreen> {
       if (mounted) {
         setState(() {
           _botUsername = null;
-          _error = e.toString();
+          _error = e is AppFailure ? e.message : '$e';
         });
       }
     } finally {
@@ -102,7 +127,7 @@ class _BotLinkImportScreenState extends ConsumerState<BotLinkImportScreen> {
       // Verify (and persist the token) first if the bot is not verified
       // yet — the username is needed to address the Telegram message.
       final username = _botUsername ?? await svc.resolveBotUsername(token);
-      await ref.read(credentialsStoreProvider).setBotLinkToken(token);
+      await _rememberToken(token);
       // Baseline BEFORE sending: only files arriving after this moment
       // belong to this link.
       final baseline = await svc.currentMaxUpdateId(token);
@@ -137,11 +162,13 @@ class _BotLinkImportScreenState extends ConsumerState<BotLinkImportScreen> {
       setState(() {
         _waitingSince = result.maxUpdateId;
         if (result.entries.isEmpty) {
-          _status = 'The bot has not returned any file yet — try again in a moment.';
+          _status =
+              'The bot has not returned any file yet — try again in a moment.';
         } else {
           final known = _entries.map((e) => e.fileId).toSet();
-          final fresh =
-              result.entries.where((e) => !known.contains(e.fileId)).toList();
+          final fresh = result.entries
+              .where((e) => !known.contains(e.fileId))
+              .toList();
           _entries = [...fresh, ..._entries];
           _status = fresh.isEmpty
               ? 'No new files from the bot.'
@@ -170,13 +197,19 @@ class _BotLinkImportScreenState extends ConsumerState<BotLinkImportScreen> {
       setState(() {
         _progressByFileId.remove(entry.fileId);
         _entries = _entries
-            .map((e) => e.fileId == entry.fileId ? e.copyWith(alreadyInLibrary: true) : e)
+            .map(
+              (e) => e.fileId == entry.fileId
+                  ? e.copyWith(alreadyInLibrary: true)
+                  : e,
+            )
             .toList();
       });
     }
 
     try {
-      final track = await ref.read(telegramServiceProvider).downloadAndImportAudio(
+      final track = await ref
+          .read(telegramServiceProvider)
+          .downloadAndImportAudio(
             botToken: token,
             entry: entry,
             cancelToken: cancelToken,
@@ -195,12 +228,15 @@ class _BotLinkImportScreenState extends ConsumerState<BotLinkImportScreen> {
       );
     } on DuplicateTrackFailure catch (e) {
       markImported();
-      return (outcome: TelegramBatchOutcome.alreadyInLibrary, status: e.message);
+      return (
+        outcome: TelegramBatchOutcome.alreadyInLibrary,
+        status: e.message,
+      );
     } catch (e) {
       if (mounted) setState(() => _progressByFileId.remove(entry.fileId));
       return (
         outcome: TelegramBatchOutcome.failed,
-        status: 'Download failed: $e',
+        status: e is AppFailure ? e.message : 'Download failed: $e',
       );
     } finally {
       _tokens.remove(entry.fileId);
@@ -244,8 +280,10 @@ class _BotLinkImportScreenState extends ConsumerState<BotLinkImportScreen> {
       outcomes.add(result.outcome);
       if (mounted) {
         final s = summarizeTelegramBatch(outcomes);
-        setState(() => _status =
-            'Download All: ${s.imported} imported, ${s.alreadyInLibrary} already in library, ${s.failed} failed (${outcomes.length}/${targets.length}).');
+        setState(
+          () => _status =
+              'Download All: ${s.imported} imported, ${s.alreadyInLibrary} already in library, ${s.failed} failed (${outcomes.length}/${targets.length}).',
+        );
       }
     }
     if (mounted) {
@@ -289,7 +327,7 @@ class _BotLinkImportScreenState extends ConsumerState<BotLinkImportScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Download Bot Token (Stored in iOS Keychain)',
+                  PlatformCopy.current.downloadBotTokenTitle,
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 8),
@@ -316,15 +354,16 @@ class _BotLinkImportScreenState extends ConsumerState<BotLinkImportScreen> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.verified_user_rounded),
-                  label: Text(_verifying ? 'Verifying...' : 'Verify Download Bot'),
+                  label: Text(
+                    _verifying ? 'Verifying...' : 'Verify Download Bot',
+                  ),
                 ),
                 if (_botUsername != null) ...[
                   const SizedBox(height: 10),
                   Text(
                     'Verified: @$_botUsername',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: BttColors.success,
-                        ),
+                    style: Theme.of(context).textTheme.bodyMedium
+                        ?.copyWith(color: BttColors.success),
                   ),
                 ],
               ],
@@ -354,7 +393,8 @@ class _BotLinkImportScreenState extends ConsumerState<BotLinkImportScreen> {
                       const SizedBox(height: 4),
                       Text(
                         'Paste any media link. The app opens Telegram with the link ready to send to your download bot — send it there. The bot downloads the media and replies with the file; this screen picks it up. The bot itself is built separately in Telegram — the app only sends the link and receives the file, and never downloads from the original link itself.',
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 12.5),
+                        style: Theme.of(context).textTheme.bodyMedium
+                            ?.copyWith(fontSize: 12.5),
                       ),
                     ],
                   ),
@@ -404,8 +444,9 @@ class _BotLinkImportScreenState extends ConsumerState<BotLinkImportScreen> {
                 ),
                 const SizedBox(height: 10),
                 OutlinedButton.icon(
-                  onPressed:
-                      (_polling || _waitingSince == null) ? null : _pollReturnedFiles,
+                  onPressed: (_polling || _waitingSince == null)
+                      ? null
+                      : _pollReturnedFiles,
                   icon: _polling
                       ? const SizedBox(
                           width: 18,
@@ -414,9 +455,7 @@ class _BotLinkImportScreenState extends ConsumerState<BotLinkImportScreen> {
                         )
                       : const Icon(Icons.refresh_rounded),
                   label: Text(
-                    _polling
-                        ? 'Checking...'
-                        : 'Check for Returned Files',
+                    _polling ? 'Checking...' : 'Check for Returned Files',
                   ),
                 ),
               ],
@@ -426,13 +465,16 @@ class _BotLinkImportScreenState extends ConsumerState<BotLinkImportScreen> {
             const SizedBox(height: 12),
             Text(_error!, style: TextStyle(color: BttColors.danger)),
           ],
+          if (_warning != null) ...[
+            const SizedBox(height: 12),
+            Text(_warning!, style: TextStyle(color: BttColors.warning)),
+          ],
           if (_status != null) ...[
             const SizedBox(height: 12),
             Text(
               _status!,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: BttColors.accentPink,
-                  ),
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(color: BttColors.accentPink),
             ),
           ],
           if (_entries.isNotEmpty) ...[
@@ -447,7 +489,9 @@ class _BotLinkImportScreenState extends ConsumerState<BotLinkImportScreen> {
                 minimumSize: const Size.fromHeight(48),
               ),
               icon: Icon(
-                _downloadingAll ? Icons.close_rounded : Icons.download_for_offline_rounded,
+                _downloadingAll
+                    ? Icons.close_rounded
+                    : Icons.download_for_offline_rounded,
               ),
               label: Text(
                 _downloadingAll

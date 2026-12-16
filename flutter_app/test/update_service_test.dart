@@ -6,8 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:btmu/core/services/update_service.dart';
 
-// Dio stubbed to answer the GitHub releases endpoint — same adapter
-// pattern as jamendo_provider_test.dart. Captures every request so
+// Dio stubbed to answer the GitHub releases endpoint — adapter pattern. Captures every request so
 // tests can prove the exact URL and headers are used.
 typedef _StubHandler = ResponseBody Function(RequestOptions options);
 
@@ -37,10 +36,10 @@ ResponseBody _jsonBody(Object body, [int statusCode = 200]) {
 }
 
 Map<String, dynamic> _releaseJson({
-  String tag = 'v3.1.1',
-  String? name = 'Btmus 3.1.1',
+  String tag = 'v3.2.1',
+  String? name = 'Btmus 3.2.1',
   String? body = 'Fixes and improvements.',
-  String? htmlUrl = 'https://github.com/Btt1996/btmuse-3/releases/tag/v3.1.1',
+  String? htmlUrl = 'https://github.com/Btt1996/btmuse-3/releases/tag/v3.2.1',
 }) {
   return {
     'tag_name': tag,
@@ -84,22 +83,22 @@ void main() {
       final result = UpdateCheckResult.fromReleaseJson(_releaseJson());
       expect(result.status, UpdateCheckStatus.updateAvailable);
       expect(result.isUpdateAvailable, isTrue);
-      expect(result.latestTag, 'v3.1.1');
-      expect(result.releaseName, 'Btmus 3.1.1');
+      expect(result.latestTag, 'v3.2.1');
+      expect(result.releaseName, 'Btmus 3.2.1');
       expect(result.releaseNotes, 'Fixes and improvements.');
       expect(
         result.releaseUrl,
-        'https://github.com/Btt1996/btmuse-3/releases/tag/v3.1.1',
+        'https://github.com/Btt1996/btmuse-3/releases/tag/v3.2.1',
       );
       expect(result.currentVersion, UpdateService.currentVersion);
     });
 
     test('same version parses as up to date', () {
       final result =
-          UpdateCheckResult.fromReleaseJson(_releaseJson(tag: 'v3.1.0'));
+          UpdateCheckResult.fromReleaseJson(_releaseJson(tag: 'v3.2.0'));
       expect(result.status, UpdateCheckStatus.upToDate);
       expect(result.isUpdateAvailable, isFalse);
-      expect(result.latestTag, 'v3.1.0');
+      expect(result.latestTag, 'v3.2.0');
     });
 
     test('empty notes and name become null, not empty strings', () {
@@ -124,7 +123,7 @@ void main() {
       final seen = <RequestOptions>[];
       final dio = _dioAnswering((options) {
         seen.add(options);
-        return _jsonBody(_releaseJson(tag: 'v3.1.0'));
+        return _jsonBody(_releaseJson(tag: 'v3.2.0'));
       });
       final result = await UpdateService(dio: dio).checkForUpdates();
       expect(result.status, UpdateCheckStatus.upToDate);
@@ -134,10 +133,10 @@ void main() {
     });
 
     test('newer release is update available', () async {
-      final dio = _dioAnswering((_) => _jsonBody(_releaseJson(tag: 'v3.1.1')));
+      final dio = _dioAnswering((_) => _jsonBody(_releaseJson(tag: 'v3.2.1')));
       final result = await UpdateService(dio: dio).checkForUpdates();
       expect(result.status, UpdateCheckStatus.updateAvailable);
-      expect(result.latestTag, 'v3.1.1');
+      expect(result.latestTag, 'v3.2.1');
     });
 
     test('GitHub 404 means no releases yet — never "up to date"', () async {

@@ -1,7 +1,9 @@
-// A Connect peer node — pure Dart. Owns authenticated connections,
-// dedupe, presence/state/command/ack. Transports and discovery live
-// outside (connect_service.dart); the audio handler is reached only
-// through the two callbacks, so two real nodes can be tested over
+// A Connect peer node — pure Dart (no Flutter, no dart:io, no DB). Owns
+// authenticated connections, dedupe, presence/state/command/ack, 3.2
+// capability negotiation and request/response plumbing. Transports and
+// discovery live outside (connect_service.dart); the audio handler is
+// reached only through the two callbacks, and library/transfer through
+// a [ConnectNodeExtension], so two real nodes can be tested over
 // loopback TCP with no Flutter and no mocks of the protocol.
 import 'dart:async';
 import 'dart:math';
@@ -14,6 +16,16 @@ class ConnectPeer {
   ConnectConnection connection;
   String name = 'Phone';
   String platform = '';
+
+  /// Peer app string from presence (e.g. `Btmus 3.1`); empty until the
+  /// first presence. Used only to tell "update that phone" apart from
+  /// "sharing is off there".
+  String app = '';
+
+  /// 3.2 feature caps from presence (`library1`, `xfer1`). A 3.1 peer
+  /// sends none, and a 3.2 peer with library sharing off omits them —
+  /// either way this node never sends it library/transfer requests.
+  Set<String> caps = const {};
   ConnectPlaybackState? state;
 
   /// Local clock when [state] arrived; position extrapolation uses
@@ -32,6 +44,21 @@ class ConnectPeer {
   }
 }
 
+/// Additive authenticated message types (3.2 library + transfer).
+/// Unknown types stay non-fatal with or without an extension, which is
+/// what keeps v1 wire-compatible with a 3.1 phone.
+abstract interface class ConnectNodeExtension {
+  /// Caps to advertise in presence right now (empty when sharing is off).
+  List<String> get caps;
+  void attach(ConnectNode node);
+
+  /// Called in wire order, one message at a time per connection, so
+  /// sequential transfer chunks can never interleave their writes.
+  Future<void> handle(ConnectPeer peer, ConnectMessage message);
+  void peerDisconnected(String peerId);
+  Future<void> close();
+}
+
 class ConnectNode {
   ConnectNode({
     required this.deviceId,
@@ -40,10 +67,14 @@ class ConnectNode {
     required this.platform,
     required this.stateProvider,
     required this.onCommand,
+    this.extension,
+    this.appVersion = 'Btmus 3.2',
     this.handshakeTimeout = const Duration(seconds: 5),
     this.heartbeatInterval = const Duration(seconds: 10),
     this.deadAfter = const Duration(seconds: 30),
-  }) : _connectId = connectId;
+  }) : _connectId = connectId {
+    extension?.attach(this);
+  }
 
   final String deviceId;
   final String _connectId;
@@ -54,6 +85,8 @@ class ConnectNode {
   /// Executes a validated command locally. Return false for a command
   /// that could not run; the ack says so honestly.
   final Future<bool> Function(ConnectCommand command) onCommand;
+  final ConnectNodeExtension? extension;
+  final String appVersion;
   final Duration handshakeTimeout;
   final Duration heartbeatInterval;
   final Duration deadAfter;
@@ -68,7 +101,24 @@ class ConnectNode {
       {};
   final StreamController<void> _changes = StreamController<void>.broadcast();
   int _cmdCounter = 0;
+  int _reqCounter = 0;
   bool _closed = false;
+
+  /// `peerId|req` → waiter. Every 3.2 request carries a req id and a
+  /// timeout, because a peer that ignores unknown types answers with
+  /// silence.
+  final Map<String, Completer<ConnectMessage>> _pendingRequests = {};
+  final Map<ConnectConnection, Future<void>> _extensionChains = {};
+
+  static const Set<String> _responseTypes = {
+    'lib.index.result',
+    'lib.list.result',
+    'lib.play.result',
+    'lib.queue.result',
+    'lib.error',
+    'xfer.meta',
+    'xfer.error',
+  };
 
   /// Fires whenever peers, presence, state or acks change.
   Stream<void> get changes => _changes.stream;
@@ -82,25 +132,31 @@ class ConnectNode {
 
   /// Attaches a channel this device dialled. [onAuthenticated] lets the
   /// discovery layer remember which advertised instance this peer was.
-  ConnectConnection attachInitiator(ConnectChannel channel,
-      {void Function(String deviceId)? onAuthenticated}) {
-    final c = ConnectConnection.initiate(channel,
-        deviceId: deviceId,
-        connectId: _connectId,
-        handshakeTimeout: handshakeTimeout,
-        heartbeatInterval: heartbeatInterval,
-        deadAfter: deadAfter);
+  ConnectConnection attachInitiator(
+    ConnectChannel channel, {
+    void Function(String deviceId)? onAuthenticated,
+  }) {
+    final c = ConnectConnection.initiate(
+      channel,
+      deviceId: deviceId,
+      connectId: _connectId,
+      handshakeTimeout: handshakeTimeout,
+      heartbeatInterval: heartbeatInterval,
+      deadAfter: deadAfter,
+    );
     _track(c, onAuthenticated);
     return c;
   }
 
   ConnectConnection attachResponder(ConnectChannel channel) {
-    final c = ConnectConnection.accept(channel,
-        deviceId: deviceId,
-        connectId: _connectId,
-        handshakeTimeout: handshakeTimeout,
-        heartbeatInterval: heartbeatInterval,
-        deadAfter: deadAfter);
+    final c = ConnectConnection.accept(
+      channel,
+      deviceId: deviceId,
+      connectId: _connectId,
+      handshakeTimeout: handshakeTimeout,
+      heartbeatInterval: heartbeatInterval,
+      deadAfter: deadAfter,
+    );
     _track(c, null);
     return c;
   }
@@ -113,35 +169,46 @@ class ConnectNode {
     _pending.add(c);
     final commandTimes = <DateTime>[];
     c.messages.listen((m) => _onMessage(c, m, commandTimes));
-    unawaited(c.authenticated.then((peerId) {
-      _pending.remove(c);
-      if (_closed || c.isClosed) return;
-      if (!_adopt(c, peerId)) return;
-      onAuthenticated?.call(peerId);
-      // Only after mutual proof: who we are, then what is playing.
-      c.send('presence', {
-        'name': deviceName,
-        'platform': platform,
-        'app': 'Btmus 3.1',
-      });
-      c.send('state', stateProvider().toJson());
-      for (final (m, times)
-          in _early.remove(c) ?? const <(ConnectMessage, List<DateTime>)>[]) {
-        _onMessage(c, m, times);
-      }
-      _notify();
-    }).onError((_, __) {
-      _pending.remove(c);
-    }));
-    unawaited(c.done.then((_) {
-      _pending.remove(c);
-      _early.remove(c);
-      final id = c.peerDeviceId;
-      if (id != null && _peers[id]?.connection == c) {
-        _peers.remove(id);
+    unawaited(
+      c.authenticated.then((peerId) {
+        _pending.remove(c);
+        if (_closed || c.isClosed) return;
+        if (!_adopt(c, peerId)) return;
+        onAuthenticated?.call(peerId);
+        // Only after mutual proof: who we are, then what is playing.
+        // Caps ride presence; protocol stays v1, so a 3.1 phone simply
+        // ignores the extra field instead of failing to connect.
+        c.send('presence', _presenceJson());
+        c.send('state', stateProvider().toJson());
+        for (final (m, times)
+            in _early.remove(c) ?? const <(ConnectMessage, List<DateTime>)>[]) {
+          _onMessage(c, m, times);
+        }
         _notify();
-      }
-    }));
+      }).onError((_, __) {
+        _pending.remove(c);
+      }),
+    );
+    unawaited(
+      c.done.then((_) {
+        _pending.remove(c);
+        _early.remove(c);
+        final id = c.peerDeviceId;
+        _extensionChains.remove(c);
+        if (id != null && _peers[id]?.connection == c) {
+          _peers.remove(id);
+          for (final key in _pendingRequests.keys
+              .where((k) => k.startsWith('$id|'))
+              .toList()) {
+            _pendingRequests
+                .remove(key)
+                ?.completeError(StateError('unreachable'));
+          }
+          extension?.peerDisconnected(id);
+          _notify();
+        }
+      }),
+    );
   }
 
   /// One connection per deviceId. When both phones dialled each other,
@@ -174,7 +241,10 @@ class ConnectNode {
   }
 
   void _onMessage(
-      ConnectConnection c, ConnectMessage m, List<DateTime> commandTimes) {
+    ConnectConnection c,
+    ConnectMessage m,
+    List<DateTime> commandTimes,
+  ) {
     final id = c.peerDeviceId;
     final peer = id == null ? null : _peers[id];
     if (peer == null) {
@@ -184,6 +254,18 @@ class ConnectNode {
       return;
     }
     if (peer.connection != c) return;
+    if (_responseTypes.contains(m.type)) {
+      final req = m.body['req'];
+      final waiter = req is String
+          ? _pendingRequests.remove('${peer.deviceId}|$req')
+          : null;
+      if (waiter != null) {
+        waiter.complete(m);
+        return;
+      }
+      // A response nobody is waiting for (timed out already): drop it.
+      return;
+    }
     switch (m.type) {
       case 'presence':
         final name = m.body['name'];
@@ -191,7 +273,19 @@ class ConnectNode {
         if (name is String && name.trim().isNotEmpty) {
           peer.name = name.trim().substring(0, min(name.trim().length, 40));
         }
-        if (platform is String) peer.platform = platform;
+        if (platform is String) {
+          peer.platform = platform.substring(0, min(platform.length, 40));
+        }
+        final app = m.body['app'];
+        if (app is String) peer.app = app.substring(0, min(app.length, 40));
+        final caps = m.body['caps'];
+        peer.caps = caps is List
+            ? caps
+                .whereType<String>()
+                .map((v) => v.substring(0, min(v.length, 32)))
+                .take(16)
+                .toSet()
+            : const {};
         _notify();
       case 'state':
         peer.state = ConnectPlaybackState.fromJson(m.body);
@@ -205,15 +299,23 @@ class ConnectNode {
       case 'command':
         // Rate limit: a peer gone wrong must not machine-gun the handler.
         final now = DateTime.now();
-        commandTimes
-            .removeWhere((t) => now.difference(t) > const Duration(seconds: 1));
+        commandTimes.removeWhere(
+          (t) => now.difference(t) > const Duration(seconds: 1),
+        );
         if (commandTimes.length >= 30) return;
         commandTimes.add(now);
         final command = ConnectCommand.fromJson(m.body);
         if (command == null) return;
         unawaited(_execute(c, command));
       default:
-        break; // Unknown authenticated types are ignored, not fatal.
+        // Additive 3.2 types go to the extension, serialized per
+        // connection; anything else stays ignored, not fatal.
+        final ext = extension;
+        if (ext != null) {
+          final previous = _extensionChains[c] ?? Future<void>.value();
+          _extensionChains[c] =
+              previous.then((_) => ext.handle(peer, m)).onError((_, __) {});
+        }
     }
   }
 
@@ -236,10 +338,46 @@ class ConnectNode {
     }
   }
 
+  Map<String, Object?> _presenceJson() => {
+        'name': deviceName,
+        'platform': platform,
+        'app': appVersion,
+        'caps': extension?.caps ?? const <String>[],
+      };
+
   void broadcastPresence() {
     for (final peer in _peers.values) {
-      peer.connection.send('presence',
-          {'name': deviceName, 'platform': platform, 'app': 'Btmus 3.1'});
+      peer.connection.send('presence', _presenceJson());
+    }
+  }
+
+  /// One authenticated frame to one peer; false when absent/oversize.
+  bool sendTo(String peerDeviceId, String type, Map<String, Object?> body) =>
+      _peers[peerDeviceId]?.connection.send(type, body) ?? false;
+
+  /// A request with a fresh req id and a hard timeout. Throws
+  /// [TimeoutException] on silence and [StateError] when the peer is or
+  /// becomes unreachable — callers map those to honest UI wording.
+  Future<ConnectMessage> request(
+    String peerDeviceId,
+    String type,
+    Map<String, Object?> body, {
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    final peer = _peers[peerDeviceId];
+    if (peer == null) throw StateError('unreachable');
+    final req = 'q${++_reqCounter}-${Random.secure().nextInt(1 << 30)}';
+    final key = '$peerDeviceId|$req';
+    final waiter = Completer<ConnectMessage>();
+    _pendingRequests[key] = waiter;
+    if (!peer.connection.send(type, {...body, 'req': req})) {
+      _pendingRequests.remove(key);
+      throw StateError('unreachable');
+    }
+    try {
+      return await waiter.future.timeout(timeout);
+    } finally {
+      _pendingRequests.remove(key);
     }
   }
 
@@ -251,17 +389,20 @@ class ConnectNode {
     if (peer == null) return false;
     final withId = command.cmdId.isNotEmpty
         ? command
-        : ConnectCommand(command.name,
+        : ConnectCommand(
+            command.name,
             cmdId: 'c${++_cmdCounter}',
             seekMs: command.seekMs,
             shuffle: command.shuffle,
             repeat: command.repeat,
-            boost: command.boost);
+            boost: command.boost,
+          );
     return peer.connection.send('command', withId.toJson());
   }
 
   Future<void> close() async {
     _closed = true;
+    await extension?.close();
     for (final c in [..._pending]) {
       await c.close();
     }

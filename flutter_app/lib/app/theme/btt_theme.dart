@@ -14,31 +14,26 @@
 // live in `btt_theme_variant.dart`; `signatureTokens` holds the values
 // below, so the default look is unchanged.
 //
-// FONTS (unchanged — do not change families, colors, layout, or content):
+// FONTS (3.2 Noir Salon):
 //   Body    — Plus Jakarta Sans (GoogleFonts.plusJakartaSansTextTheme)
-//   Display — Manrope, w700, letterSpacing -0.4 (display + app-bar titles)
+//   Display — Playfair Display, w600 (serif display + app-bar titles;
+//             headlineSmall carries the gold-italic variant)
 //   Labels  — JetBrains Mono, w500 (labelSmall)
 //   GoogleFonts appears ONLY in this file.
+//   WHY google_fonts and not bundled files: binary font files cannot go
+//   through the plain-text GitHub push this project ships by, and
+//   google_fonts is already a dependency carrying the body/mono fonts.
+//   OFFLINE CAVEAT, stated plainly: google_fonts downloads a family on
+//   first use and caches it on the phone. A first launch with no network
+//   renders display text in the system serif fallback (Georgia / serif)
+//   instead of Playfair until a launch with network caches it; the app
+//   never blocks on it. Bundling subset font files remains the right
+//   fix if a binary-capable push path ever exists.
 //
-// TYPE SCALE — every fontSize in the app must be one of these values.
-//   Caption  11 / 11.5 ......... labelSmall (JetBrains Mono; theme default 11.5)
-//   Body     12 / 12.5 / 13.5 ... bodyMedium (theme default 13.5)
-//   Title    14.5 / 15 / 16 ..... titleMedium (theme default 16) / bodyLarge (15)
-//   Display  22 / 26 / 32 ...... headlineMedium 22, displayMedium 26,
-//                                 displayLarge 32 (Manrope)
-//   The theme slots below already sit on this scale, with ONE documented
-//   exception: titleLarge 18 — the section-header size used by ~14 call
-//   sites (Home, Import Center, Settings, ...). It is kept at 18:
-//   shrinking it to 16 would restyle those screens, which is out of scope
-//   for this normalization-only pass. Coordinator to decide whether 18
-//   joins the scale or those headers move to 16 in a later pass.
-//   Deliberately NOT on this scale (kept as-is, do not "fix"):
-//   lyrics_view.dart 9 / 11 / 16 / 17 / 21 — intentional synced-lyrics
-//   hierarchy; settings_screen.dart 11 pt captions.
-//   Known off-scale overrides left in files outside this stream's scope
-//   (flagged in REPORT.md, not changed here): 13 pt in backup_screen.dart,
-//   full_screen_player.dart, storage_dashboard.dart; 14 pt in
-//   storage_dashboard.dart.
+// TYPE SCALE (3.2): display serif 38/30/24, section serif 20, titles
+//   16/15, body 13.5, captions 11.5. Letterspaced uppercase eyebrows
+//   (~10 px, see noir_salon.dart) are the engraving. Gold text only for
+//   large display and labels on dark; body stays ivory/lilac.
 //
 // SPACING SCALE — the only spacing values used in the app:
 //   4 / 8 / 12 / 16 / 24 / 32  (see BttSpacing below).
@@ -74,8 +69,16 @@ class BttColors {
   static Color accentPink = signatureTokens.accentPink;
   static LinearGradient accentGradient = signatureTokens.accentGradient;
 
-  // Glass surface: white at ~6% over the dark background.
+  // Glass surface: warm tint over the plum ground.
   static Color glassSurface = signatureTokens.glassSurface;
+
+  // Noir Salon materials (3.2): champagne golds, burgundy silk, plum.
+  // Mono answers in silver, Aurora in amber — see the tokens.
+  static Color gold = signatureTokens.gold;
+  static Color goldDeep = signatureTokens.goldDeep;
+  static Color goldBright = signatureTokens.goldBright;
+  static Color silk = signatureTokens.silk;
+  static Color plum = signatureTokens.plum;
 
   // Functional state colors — not brand. `success` keeps the old green
   // value for downloaded / synced / complete states only.
@@ -110,6 +113,11 @@ class BttColors {
     accentPink = t.accentPink;
     accentGradient = t.accentGradient;
     glassSurface = t.glassSurface;
+    gold = t.gold;
+    goldDeep = t.goldDeep;
+    goldBright = t.goldBright;
+    silk = t.silk;
+    plum = t.plum;
     success = t.success;
     textPrimary = t.textPrimary;
     textSecondary = t.textSecondary;
@@ -123,9 +131,9 @@ class BttColors {
   /// Theme-independent, so it stays const.
   static const List<BoxShadow> cardShadow = [
     BoxShadow(
-      color: Color(0x66000000),
-      blurRadius: 24,
-      offset: Offset(0, 8),
+      color: Color(0x7307030E),
+      blurRadius: 28,
+      offset: Offset(0, 12),
     ),
   ];
 }
@@ -156,7 +164,7 @@ class BttTheme {
   /// [customFontFamily] is the family name of a user-imported font
   /// (item 9), already loaded via FontLoader before the app starts.
   /// When set, body + display text use it instead of Plus Jakarta Sans /
-  /// Manrope; the small JetBrains Mono labels stay Mono by design.
+  /// Playfair Display; the small JetBrains Mono labels stay Mono by design.
   static ThemeData buildDarkTheme({
     BttThemeVariant variant = BttThemeVariant.signature,
     String? customFontFamily,
@@ -173,10 +181,20 @@ class BttTheme {
               fontWeight: FontWeight.w700,
               letterSpacing: -0.4,
             )
-          : GoogleFonts.manrope(
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.4,
-            ),
+          : GoogleFonts.playfairDisplay(
+              fontWeight: FontWeight.w600,
+              letterSpacing: -0.2,
+            ).copyWith(fontFamilyFallback: const ['Georgia', 'serif']),
+      displayItalicStyle: customFontFamily != null
+          ? TextStyle(
+              fontFamily: customFontFamily,
+              fontWeight: FontWeight.w600,
+              fontStyle: FontStyle.italic,
+            )
+          : GoogleFonts.playfairDisplay(
+              fontWeight: FontWeight.w600,
+              fontStyle: FontStyle.italic,
+            ).copyWith(fontFamilyFallback: const ['Georgia', 'serif']),
       monoTextTheme: GoogleFonts.jetBrainsMonoTextTheme(base),
       customFontFamily: customFontFamily,
     );
@@ -191,6 +209,7 @@ class BttTheme {
     BttThemeVariant variant = BttThemeVariant.signature,
     required TextTheme bodyTextTheme,
     required TextStyle displayStyle,
+    TextStyle? displayItalicStyle,
     required TextTheme monoTextTheme,
     String? customFontFamily,
   }) {
@@ -216,10 +235,19 @@ class BttTheme {
         onSurface: tokens.textPrimary,
       ),
       textTheme: baseText.copyWith(
-        displayLarge: displayStyle.copyWith(fontSize: 32, color: tokens.textPrimary),
-        displayMedium: displayStyle.copyWith(fontSize: 26, color: tokens.textPrimary),
-        headlineMedium: displayStyle.copyWith(fontSize: 22, color: tokens.textPrimary),
-        titleLarge: displayStyle.copyWith(fontSize: 18, color: tokens.textPrimary), // Section-header size — documented exception to the type scale (see header comment); kept as-is, do not restyle.
+        displayLarge: displayStyle.copyWith(
+            fontSize: 38, height: 1.05, color: tokens.textPrimary),
+        displayMedium: displayStyle.copyWith(
+            fontSize: 30, height: 1.08, color: tokens.textPrimary),
+        headlineMedium:
+            displayStyle.copyWith(fontSize: 24, color: tokens.textPrimary),
+        // The gold-italic serif (greeting name, salon asides). Callers
+        // set size/colour; the italic face itself is loaded here.
+        headlineSmall: (displayItalicStyle ??
+                displayStyle.copyWith(fontStyle: FontStyle.italic))
+            .copyWith(fontSize: 24, color: tokens.gold),
+        titleLarge:
+            displayStyle.copyWith(fontSize: 20, color: tokens.textPrimary),
         titleMedium: baseText.titleMedium?.copyWith(
           color: tokens.textPrimary,
           fontWeight: FontWeight.w600,
@@ -240,7 +268,8 @@ class BttTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
-        titleTextStyle: displayStyle.copyWith(fontSize: 22, color: tokens.textPrimary),
+        titleTextStyle:
+            displayStyle.copyWith(fontSize: 22, color: tokens.textPrimary),
       ),
       cardTheme: CardThemeData(
         color: tokens.bgCard,
@@ -259,7 +288,8 @@ class BttTheme {
         filled: true,
         fillColor: tokens.bgElevated,
         hintStyle: TextStyle(color: tokens.textMuted),
-        contentPadding: const EdgeInsets.symmetric(horizontal: BttSpacing.s16, vertical: BttSpacing.s16),
+        contentPadding: const EdgeInsets.symmetric(
+            horizontal: BttSpacing.s16, vertical: BttSpacing.s16),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(tokens.cardRadius * 0.75),
           borderSide: BorderSide(color: tokens.borderSubtle),
@@ -270,7 +300,7 @@ class BttTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(tokens.cardRadius * 0.75),
-          borderSide: BorderSide(color: tokens.accentViolet, width: 1.5),
+          borderSide: BorderSide(color: tokens.goldDeep, width: 1.5),
         ),
       ),
       sliderTheme: SliderThemeData(
@@ -290,14 +320,14 @@ class BttTheme {
         behavior: SnackBarBehavior.floating,
       ),
       // Variant layout slots: chips (the segment/filter rows on Library,
-      // Import and X2) and list tiles follow the variant's radius and
+      // Import) and list tiles follow the variant's radius and
       // density, so a theme changes the format of lists, not just color.
       chipTheme: ChipThemeData(
         backgroundColor: tokens.bgCard,
-        selectedColor: tokens.accentPink.withValues(alpha: 0.2),
+        selectedColor: tokens.gold.withValues(alpha: 0.22),
         disabledColor: tokens.bgCard,
         labelStyle: TextStyle(color: tokens.textSecondary, fontSize: 12.5),
-        secondaryLabelStyle: TextStyle(color: tokens.accentPink, fontSize: 12.5),
+        secondaryLabelStyle: TextStyle(color: tokens.gold, fontSize: 12.5),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(tokens.cardRadius * 0.75),
           side: BorderSide(color: tokens.borderSubtle),

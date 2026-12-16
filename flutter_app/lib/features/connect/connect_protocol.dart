@@ -61,8 +61,9 @@ class ConnectMessage {
   final Map<String, Object?> body;
 }
 
-/// Playback state a peer publishes. Control only — no file paths, no
-/// library, no audio ever cross this protocol.
+/// Playback state a peer publishes. 3.2 library/transfer messages are
+/// additive authenticated types on this same v1 channel (see
+/// connect_library_engine.dart); local file paths still never cross it.
 class ConnectPlaybackState {
   const ConnectPlaybackState({
     this.playing = false,
@@ -135,8 +136,10 @@ class ConnectPlaybackState {
       positionAtMs: asInt(j['positionAt']),
       shuffle: j['shuffle'] == true,
       repeat: repeat == 'all' || repeat == 'one' ? repeat as String : 'none',
-      boost: (j['boost'] is num ? (j['boost'] as num).toDouble() : 1.0)
-          .clamp(1.0, 3.0),
+      boost: (j['boost'] is num ? (j['boost'] as num).toDouble() : 1.0).clamp(
+        1.0,
+        3.0,
+      ),
       index: asInt(j['index'], -1),
       queueLength: asInt(j['queueLength']).clamp(0, 1000000),
     );
@@ -146,8 +149,14 @@ class ConnectPlaybackState {
 /// A remote command. Parsed defensively: unknown commands are rejected,
 /// numbers are clamped here and again where they execute.
 class ConnectCommand {
-  const ConnectCommand(this.name,
-      {this.cmdId = '', this.seekMs, this.shuffle, this.repeat, this.boost});
+  const ConnectCommand(
+    this.name, {
+    this.cmdId = '',
+    this.seekMs,
+    this.shuffle,
+    this.repeat,
+    this.boost,
+  });
 
   /// play | pause | next | previous | seek | shuffle | repeat | boost
   final String name;
@@ -223,11 +232,15 @@ class ConnectConnection {
         _heartbeatInterval = heartbeatInterval,
         _deadAfter = deadAfter,
         _random = random ?? Random.secure() {
-    _sub = _channel.incoming.listen(_onBytes,
-        onError: (_) => _finish('transport error'),
-        onDone: () => _finish('transport closed'));
-    _handshakeTimer =
-        Timer(handshakeTimeout, () => _finish('handshake timeout'));
+    _sub = _channel.incoming.listen(
+      _onBytes,
+      onError: (_) => _finish('transport error'),
+      onDone: () => _finish('transport closed'),
+    );
+    _handshakeTimer = Timer(
+      handshakeTimeout,
+      () => _finish('handshake timeout'),
+    );
     if (initiatedByMe) {
       _myNonce = _randomBase64(32, _random);
       _sendRaw({
@@ -248,14 +261,16 @@ class ConnectConnection {
     Duration deadAfter = const Duration(seconds: 30),
     Random? random,
   }) =>
-      ConnectConnection._(channel,
-          initiatedByMe: true,
-          deviceId: deviceId,
-          connectId: connectId,
-          handshakeTimeout: handshakeTimeout,
-          heartbeatInterval: heartbeatInterval,
-          deadAfter: deadAfter,
-          random: random);
+      ConnectConnection._(
+        channel,
+        initiatedByMe: true,
+        deviceId: deviceId,
+        connectId: connectId,
+        handshakeTimeout: handshakeTimeout,
+        heartbeatInterval: heartbeatInterval,
+        deadAfter: deadAfter,
+        random: random,
+      );
 
   factory ConnectConnection.accept(
     ConnectChannel channel, {
@@ -266,14 +281,16 @@ class ConnectConnection {
     Duration deadAfter = const Duration(seconds: 30),
     Random? random,
   }) =>
-      ConnectConnection._(channel,
-          initiatedByMe: false,
-          deviceId: deviceId,
-          connectId: connectId,
-          handshakeTimeout: handshakeTimeout,
-          heartbeatInterval: heartbeatInterval,
-          deadAfter: deadAfter,
-          random: random);
+      ConnectConnection._(
+        channel,
+        initiatedByMe: false,
+        deviceId: deviceId,
+        connectId: connectId,
+        handshakeTimeout: handshakeTimeout,
+        heartbeatInterval: heartbeatInterval,
+        deadAfter: deadAfter,
+        random: random,
+      );
 
   final ConnectChannel _channel;
   final bool initiatedByMe;
@@ -321,40 +338,53 @@ class ConnectConnection {
   String get _responderNonce => initiatedByMe ? _peerNonce! : _myNonce!;
 
   List<int> _proof(String role) => _hmac(
-      _key,
-      'btmus-connect-v1|$role|$connectProtocolVersion|$_initiatorId|'
-      '$_responderId|$_initiatorNonce|$_responderNonce');
+        _key,
+        'btmus-connect-v1|$role|$connectProtocolVersion|$_initiatorId|'
+        '$_responderId|$_initiatorNonce|$_responderNonce',
+      );
 
   void _deriveSessionKey() {
     _sessionKey = _hmac(
-        _key, 'btmus-connect-session-v1|$_initiatorNonce|$_responderNonce');
+      _key,
+      'btmus-connect-session-v1|$_initiatorNonce|$_responderNonce',
+    );
   }
 
-  void _sendRaw(Map<String, Object?> frame) {
-    if (_closed) return;
+  bool _sendRaw(Map<String, Object?> frame) {
+    if (_closed) return false;
+    final bytes = utf8.encode(jsonEncode(frame));
+    // Send-side half of the receive cap: an oversize frame is dropped
+    // here, never emitted to kill the peer's session.
+    if (bytes.length > connectMaxFrameBytes) return false;
     try {
-      _channel.add(utf8.encode('${jsonEncode(frame)}\n'));
+      _channel.add([...bytes, 0x0A]);
+      return true;
     } catch (_) {
       _finish('send failed');
+      return false;
     }
   }
 
   /// Sends an authenticated frame. Returns false (dropped, never queued)
-  /// when not authenticated or already closed.
+  /// when not authenticated, already closed, or over the 64 KiB frame cap.
+  /// A dropped oversize frame does NOT consume a sequence number, so the
+  /// strict per-direction sequence stays intact for the next real frame.
   bool send(String type, Map<String, Object?> body) {
     if (_closed || _sessionKey == null) return false;
-    final seq = ++_sendSeq;
+    final seq = _sendSeq + 1;
     final data = base64Encode(utf8.encode(jsonEncode(body)));
     final dir = initiatedByMe ? 'i' : 'r';
-    _sendRaw({
+    final sent = _sendRaw({
       'v': connectProtocolVersion,
       'type': type,
       'seq': seq,
       'data': data,
       'mac': base64Encode(
-          _hmac(_sessionKey!, 'btmus-connect-frame-v1|$dir|$seq|$type|$data')),
+        _hmac(_sessionKey!, 'btmus-connect-frame-v1|$dir|$seq|$type|$data'),
+      ),
     });
-    return !_closed;
+    if (sent) _sendSeq = seq;
+    return sent && !_closed;
   }
 
   void _onBytes(List<int> bytes) {
@@ -514,8 +544,10 @@ class ConnectConnection {
       return;
     }
     final peerDir = initiatedByMe ? 'r' : 'i';
-    final expected =
-        _hmac(_sessionKey!, 'btmus-connect-frame-v1|$peerDir|$seq|$type|$data');
+    final expected = _hmac(
+      _sessionKey!,
+      'btmus-connect-frame-v1|$peerDir|$seq|$type|$data',
+    );
     List<int> given;
     try {
       given = base64Decode(mac);

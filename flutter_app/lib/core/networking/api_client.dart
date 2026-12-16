@@ -1,71 +1,36 @@
 import 'package:dio/dio.dart';
-import '../config/x2_config.dart';
-import '../errors/app_failure.dart';
 
+import '../../app/platform_copy.dart';
+
+/// The app's one HTTP client (Telegram Bot API, playlist-match
+/// metadata). 3.2 removed the X2 backend, Piped/Invidious instances
+/// and every provider key, so this class no longer carries a backend
+/// URL, an auth token or instance lists — there is no server to
+/// configure and nothing to invent a URL for.
 class ApiClient {
   final Dio dio;
-  String backendBaseUrl;
-  String? backendAuthToken;
-  List<String> pipedInstances;
-  List<String> invidiousInstances;
-  final bool allowPrivateForTesting;
 
-  ApiClient({
-    this.backendBaseUrl = '',
-    this.backendAuthToken,
-    List<String>? pipedInstances,
-    List<String>? invidiousInstances,
-    this.allowPrivateForTesting = false,
-    Dio? customDio,
-  })  : pipedInstances = List.unmodifiable(pipedInstances ?? const []),
-        invidiousInstances = List.unmodifiable(invidiousInstances ?? const []),
-        dio = customDio ??
-            Dio(
-              BaseOptions(
-                connectTimeout: const Duration(seconds: 8),
-                receiveTimeout: const Duration(seconds: 20),
-                sendTimeout: const Duration(seconds: 12),
-                headers: const {
-                  'User-Agent': 'BttMusic/3.1.0 (iOS; Flutter)',
-                  'Accept': 'application/json',
-                },
-              ),
-            );
+  ApiClient({Dio? customDio})
+    : dio =
+          customDio ??
+          Dio(
+            BaseOptions(
+              connectTimeout: const Duration(seconds: 8),
+              receiveTimeout: const Duration(seconds: 20),
+              sendTimeout: const Duration(seconds: 12),
+              headers: {
+                // Platform-derived (3.2): an Android build never
+                // claims to be iOS, and the version is current.
+                'User-Agent': PlatformCopy.current.userAgent,
+                'Accept': 'application/json',
+              },
+            ),
+          );
 
-  bool get isBackendConfigured => X2Config.isValidBackendUrl(backendBaseUrl);
-
-  X2Config get currentConfig => X2Config(
-        backendUrl: X2Config.normalizeSingleUrl(backendBaseUrl),
-        pipedInstances: pipedInstances,
-        invidiousInstances: invidiousInstances,
-      );
-
-  void applyConfig(X2Config config) {
-    backendBaseUrl = config.backendUrl;
-    pipedInstances = config.pipedInstances;
-    invidiousInstances = config.invidiousInstances;
-  }
-
-  Map<String, String> backendHeaders() {
-    final headers = <String, String>{};
-    if (backendAuthToken != null && backendAuthToken!.trim().isNotEmpty) {
-      headers['x-btt-auth'] = backendAuthToken!.trim();
-    }
-    return headers;
-  }
-
-  Uri buildBackendUri(String path) {
-    if (!isBackendConfigured) {
-      throw const NetworkFailure(
-        'X2_BACKEND_URL is not configured. Set your deployed Btt Music backend URL in Settings or build with --dart-define=X2_BACKEND_URL=...',
-        code: 'backend_not_configured',
-      );
-    }
-    final cleaned = X2Config.normalizeSingleUrl(backendBaseUrl);
-    final normalizedPath = path.startsWith('/') ? path : '/$path';
-    return Uri.parse('$cleaned$normalizedPath');
-  }
-
+  /// True only for public http(s) URLs: no localhost, no private or
+  /// link-local ranges, no `.local` / `.internal` names. Kept from
+  /// the pre-3.2 client — playlist-match validates pasted links with
+  /// it before any request is made.
   static bool isSafeExternalUrl(String rawUrl) {
     final parsed = Uri.tryParse(rawUrl.trim());
     if (parsed == null) return false;

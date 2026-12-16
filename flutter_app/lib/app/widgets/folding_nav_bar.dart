@@ -1,30 +1,28 @@
-// Btmus 3.1 — the folding lower bar.
+// Btmus 3.2 — the folding lower bar, deterministic (audit Variant A).
 //
-// Ahmed's spec, exactly: scrolling shows the full floating pill
-// (Home / Import / Library); when scrolling stops the pill folds into
-// one 64 px circle holding the three mini glyphs; tapping the circle
-// brings the full bar back. The whole circle is the tap target — three
-// honest 44 px buttons cannot fit inside it, so navigation only happens
-// in the expanded state.
+// Ahmed's rule, made exact: scrolling shows the full floating pill
+// (Home / Library / Connect / Import); the pill folds into one gold-ringed
+// circle exactly 500 ms after the LAST scroll update; tapping the circle
+// brings the bar back and it stays until the next scroll stops.
 //
-// Behaviour decisions (documented, testable in folding_bar_test.dart):
-// - Initial state is EXPANDED and it does not fold on its own until the
-//   first scroll ends (or the user picks a tab / tap-expands). A first
-//   launch must show the navigation; a screen too short to scroll still
-//   has a usable bar, and tap-to-expand never depends on scrolling.
-// - Scroll end → fold after [BttMotion.foldIdleDelay] (900 ms). A new
-//   scroll start/update cancels a pending fold and re-expands, even
-//   mid-fold. A finger held still mid-drag sends no scroll end, so the
-//   bar stays — "stopped" means the scroll actually ended.
-// - Tap-expand (and a tab choice) gets [BttMotion.expandGraceDelay]
-//   (4 s) before folding again, not 900 ms: the user just asked for the
-//   bar and needs time to choose.
-// - Reduced motion ([MediaQueryData.disableAnimations]): the state
-//   machine is identical, the travel durations are zero — instant,
-//   still fully functional.
+// Why 3.1 felt random, and what is gone: "stopped" was physics settle +
+// 900 ms (a fling folded seconds after a drag), a hidden 4 s timer ran
+// after taps, 1 px jiggles and overscroll re-expanded, and a missed
+// scroll-end could wedge the state. Now:
+// - ONE timer. Every qualifying [ScrollUpdateNotification] retriggers it,
+//   so momentum, bounce and drag all fold 500 ms after motion visibly
+//   stops. Scroll-end itself schedules nothing.
+// - A gesture counts only after >8 px accumulated movement. A jiggle
+//   neither expands the circle nor arms a fold.
+// - Overscroll never flips the state (it is not movement of the list).
+// - Tap-expand and tab choice arm no timer and cancel any pending fold.
+// - Initial state EXPANDED. Watchdog: a scroll that starts and says
+//   nothing for 1.5 s is treated as ended, without folding; a missed
+//   scroll-end after real movement still folds on the 500 ms timer.
+// - Reduced motion: identical state machine, zero travel.
 // - Haptic on tap-expand only (in the shell), never on scroll or fold.
 //
-// This file holds the pure state machine ([FoldingBarController], timers
+// This file holds the pure state machine ([FoldingBarController], timer
 // injectable) and the presentational [FoldingNavBar]. The shell owns the
 // one AnimationController so the mini-player and the bar move together.
 import 'dart:async';
@@ -61,7 +59,9 @@ class FoldingBarController extends ChangeNotifier {
   bool _expanded = true;
   bool _scrolling = false;
   bool _reducedMotion;
-  void Function()? _cancelPendingFold;
+  double _accumulated = 0;
+  bool _qualified = false;
+  void Function()? _cancelTimer;
   bool _disposed = false;
 
   /// Target state: true = full pill, false = circle.
@@ -83,51 +83,82 @@ class FoldingBarController extends ChangeNotifier {
       ? Duration.zero
       : (_expanded ? BttMotion.expandDuration : BttMotion.foldDuration);
 
-  /// A primary vertical scroll started or moved: show the pill and
-  /// cancel any pending fold (including one about to fire mid-fold).
-  void onScrollActivity() {
-    _cancelFold();
+  /// A primary vertical scroll began. Bookkeeping always resets (the
+  /// watchdog half of the missed-scroll-end guard), any fold pending from
+  /// the previous gesture is cancelled, and the watchdog is armed in case
+  /// this scroll never says another word. Nothing expands yet: touching
+  /// the list is not scrolling it.
+  void onScrollStart() {
     _scrolling = true;
-    _setExpanded(true);
+    _accumulated = 0;
+    _qualified = false;
+    _arm(BttMotion.foldWatchdogDelay, fold: false);
   }
 
-  /// The scroll actually ended: fold after the idle delay.
+  /// The list moved [delta] px (drag or momentum — deliberately the same).
+  /// Past the 8 px threshold the pill shows and the one timer is
+  /// retriggered, so the fold lands exactly 500 ms after the last update.
+  void onScrollUpdate(double delta) {
+    if (!_scrolling) onScrollStart(); // an update whose start was missed
+    _accumulated += delta.abs();
+    if (!_qualified && _accumulated <= BttMotion.foldScrollThreshold) {
+      return; // a jiggle: no expand, no fold armed
+    }
+    _qualified = true;
+    _setExpanded(true);
+    _arm(BttMotion.foldIdleDelay, fold: true);
+  }
+
+  /// The scroll ended. Schedules nothing: a qualifying scroll already
+  /// armed the 500 ms timer on its last update, and that timing must not
+  /// move. An unqualified gesture just drops its watchdog.
   void onScrollEnd() {
     _scrolling = false;
-    _scheduleFold(BttMotion.foldIdleDelay);
+    if (!_qualified) _cancel();
+    _accumulated = 0;
+    _qualified = false;
   }
 
-  /// The circle was tapped: bring the pill back, with grace to choose.
+  /// The circle was tapped: the pill returns and STAYS until the next
+  /// scroll stops. No auto-fold, ever.
   void expandByTap() {
-    _cancelFold();
+    _cancel();
+    _scrolling = false;
+    _accumulated = 0;
+    _qualified = false;
     _setExpanded(true);
-    if (!_scrolling) _scheduleFold(BttMotion.expandGraceDelay);
   }
 
-  /// A tab was chosen in the expanded bar: same grace, then rest.
+  /// A tab was chosen: no timer. A fold still pending from the scroll
+  /// that brought the bar up is cancelled — the user is using the bar.
   void onTabSelected() {
-    if (!_scrolling) _scheduleFold(BttMotion.expandGraceDelay);
-  }
-
-  /// Hold the pill (and the mini-player above it) open with no pending
-  /// fold — used while the full player sheet is up, so its Hero artwork
-  /// always lands back on a visible mini-player.
-  void holdExpanded() {
-    _cancelFold();
+    _cancel();
     _setExpanded(true);
   }
 
-  void _scheduleFold(Duration delay) {
-    _cancelFold();
-    _cancelPendingFold = _schedule(delay, () {
-      _cancelPendingFold = null;
-      if (!_disposed && !_scrolling) _setExpanded(false);
+  /// Hold the pill (and the mini-player above it) open with nothing
+  /// pending — used while the full player sheet is up, so its Hero
+  /// artwork always lands back on a visible mini-player.
+  void holdExpanded() {
+    _cancel();
+    _setExpanded(true);
+  }
+
+  void _arm(Duration delay, {required bool fold}) {
+    _cancel();
+    _cancelTimer = _schedule(delay, () {
+      _cancelTimer = null;
+      if (_disposed) return;
+      _scrolling = false;
+      _accumulated = 0;
+      _qualified = false;
+      if (fold) _setExpanded(false);
     });
   }
 
-  void _cancelFold() {
-    _cancelPendingFold?.call();
-    _cancelPendingFold = null;
+  void _cancel() {
+    _cancelTimer?.call();
+    _cancelTimer = null;
   }
 
   void _setExpanded(bool value) {
@@ -139,15 +170,16 @@ class FoldingBarController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _cancelFold();
+    _cancel();
     super.dispose();
   }
 }
 
-/// Feed a scroll notification to [controller]. Only the primary
-/// vertical scroll counts: horizontal rows (recently played, library
-/// chips) and nested scrollables are filtered out by axis and depth.
-/// Always returns false — the notification keeps bubbling.
+/// Feed a scroll notification to [controller]. Only the primary vertical
+/// scroll counts: horizontal rows (recently played, library chips) and
+/// nested scrollables are filtered by axis and depth, and overscroll is
+/// ignored outright — tugging an edge never flips the bar. Always returns
+/// false; the notification keeps bubbling.
 bool handleFoldingBarScroll(
   FoldingBarController controller,
   ScrollNotification notification,
@@ -155,13 +187,14 @@ bool handleFoldingBarScroll(
   if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
     return false;
   }
-  if (notification is ScrollStartNotification ||
-      notification is ScrollUpdateNotification ||
-      notification is OverscrollNotification) {
-    controller.onScrollActivity();
+  if (notification is ScrollStartNotification) {
+    controller.onScrollStart();
+  } else if (notification is ScrollUpdateNotification) {
+    controller.onScrollUpdate(notification.scrollDelta ?? 0);
   } else if (notification is ScrollEndNotification) {
     controller.onScrollEnd();
   }
+  // OverscrollNotification / UserScrollNotification: deliberately nothing.
   return false;
 }
 
@@ -182,11 +215,14 @@ class FoldingNavDestination {
 
 /// The bar itself, driven by [expansion] (1 = full pill, 0 = circle).
 ///
-/// It is one continuous shape, not a crossfade of two widgets: the same
-/// three glyphs travel inwards, the labels and the selected oval fade
-/// out early, and the pill's radius becomes the circle's. Folded, a thin
-/// gradient playback arc ([playbackProgress], null when nothing is
-/// loaded) sits just outside the circle — the mini-player, folded.
+/// One continuous glass shape: plum gradient, gold-tinted border, the
+/// selected oval lit gold-and-violet with the BT thread under its label.
+/// Folded it is the mockup's circle — gold inner ring, the current tab's
+/// glyph, and (when a track is loaded) a gold playback arc just outside,
+/// so playback is never lost silently; tapping it restores the pill and
+/// the mini-player with its controls. Gradient glass only, no
+/// BackdropFilter: a live blur over a scrolling list is the one cost a
+/// low-end phone should not pay for chrome.
 class FoldingNavBar extends StatelessWidget {
   final double expansion;
   final int selectedIndex;
@@ -207,16 +243,19 @@ class FoldingNavBar extends StatelessWidget {
     this.playbackProgress,
   });
 
-  static const double circleSize = 64;
-  static const double pillHeight = 68;
+  static const double circleSize = 68;
+  static const double pillHeight = 72;
 
   @override
   Widget build(BuildContext context) {
     final t = expansion.clamp(0.0, 1.0);
-    // Labels / oval leave first, so the last of the travel is three
-    // quiet glyphs closing into the circle.
+    // Labels / oval leave first; the circle glyph and ring arrive last.
     final detail = ((t - 0.35) / 0.65).clamp(0.0, 1.0);
     final folded = t < 0.5;
+    final selected = destinations.firstWhere(
+      (d) => d.tabIndex == selectedIndex,
+      orElse: () => destinations.first,
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -224,69 +263,122 @@ class FoldingNavBar extends StatelessWidget {
         final width = lerpDouble(circleSize, fullWidth, t)!;
         final height = lerpDouble(circleSize, pillHeight, t)!;
         return Center(
-          child: SizedBox(
-            width: width,
-            height: height,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Positioned.fill(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: BttColors.bgElevated,
-                      borderRadius: BorderRadius.circular(height / 2),
-                      border: Border.all(color: BttColors.borderStrong),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x66000000),
-                          blurRadius: 20,
-                          offset: Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: ExcludeSemantics(
-                      excluding: folded,
-                      child: IgnorePointer(
-                        ignoring: folded,
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (final d in destinations)
-                              _item(context, d, t, detail),
+          child: RepaintBoundary(
+            child: SizedBox(
+              width: width,
+              height: height,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned.fill(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            Color.lerp(BttColors.plum, BttColors.gold, 0.10)!
+                                .withValues(alpha: 0.96),
+                            BttColors.bgElevated.withValues(alpha: 0.97),
+                            BttColors.bgObsidian.withValues(alpha: 0.98),
                           ],
+                          stops: const [0, 0.55, 1],
                         ),
+                        borderRadius: BorderRadius.circular(height / 2),
+                        border: Border.all(
+                          color: BttColors.gold
+                              .withValues(alpha: 0.24 + 0.2 * (1 - t)),
+                        ),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x7007030E),
+                            blurRadius: 34,
+                            offset: Offset(0, 16),
+                          ),
+                        ],
+                      ),
+                      child: Stack(
+                        children: [
+                          ExcludeSemantics(
+                            excluding: folded,
+                            child: IgnorePointer(
+                              ignoring: folded,
+                              child: Opacity(
+                                opacity: detail,
+                                child: Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    for (final d in destinations)
+                                      _item(context, d, t, detail),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          // The folded circle: gold inner ring + the
+                          // current tab's glyph (mockup 07).
+                          if (t < 1.0)
+                            Positioned.fill(
+                              child: IgnorePointer(
+                                child: Opacity(
+                                  opacity: 1.0 - detail,
+                                  child: Container(
+                                    margin: const EdgeInsets.all(5),
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: BttColors.gold
+                                            .withValues(alpha: 0.55),
+                                        width: 1.5,
+                                      ),
+                                    ),
+                                    child: Icon(
+                                      selected.selectedIcon,
+                                      color: BttColors.goldBright,
+                                      size: 24,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   ),
-                ),
-                if (playbackProgress != null && t < 1.0)
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: Opacity(
-                        opacity: 1.0 - t,
-                        child: CustomPaint(
-                          key: const ValueKey('btmus-playback-arc'),
-                          painter: _PlaybackArcPainter(
-                            progress: playbackProgress!,
-                            colors: BttColors.accentGradient.colors,
+                  if (playbackProgress != null && t < 1.0)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: Opacity(
+                          opacity: 1.0 - t,
+                          child: CustomPaint(
+                            key: const ValueKey('btmus-playback-arc'),
+                            painter: _PlaybackArcPainter(
+                              progress: playbackProgress!,
+                              colors: [
+                                BttColors.goldDeep,
+                                BttColors.goldBright,
+                                BttColors.gold,
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                if (folded)
-                  Positioned.fill(
-                    child: Semantics(
-                      button: true,
-                      label: 'Open navigation',
-                      onTap: onExpandTap,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
+                  if (folded)
+                    Positioned.fill(
+                      child: Semantics(
+                        button: true,
+                        label: 'Open navigation',
                         onTap: onExpandTap,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: onExpandTap,
+                        ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         );
@@ -301,11 +393,10 @@ class FoldingNavBar extends StatelessWidget {
     double detail,
   ) {
     final selected = selectedIndex == d.tabIndex;
-    final color = selected ? BttColors.textPrimary : BttColors.textSecondary;
+    final color = selected ? BttColors.goldBright : BttColors.textSecondary;
     return Expanded(
       child: Padding(
-        // The selected oval's inset closes with the fold.
-        padding: EdgeInsets.all(5 * t),
+        padding: EdgeInsets.all(6 * t),
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
@@ -313,10 +404,24 @@ class FoldingNavBar extends StatelessWidget {
             borderRadius: BorderRadius.circular(999),
             child: Container(
               decoration: BoxDecoration(
-                color: selected
-                    ? BttColors.bgCardHighlight.withValues(alpha: detail)
-                    : Colors.transparent,
+                gradient: selected
+                    ? LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          BttColors.gold.withValues(alpha: 0.20 * detail),
+                          BttColors.accentViolet
+                              .withValues(alpha: 0.22 * detail),
+                          BttColors.accentMagenta
+                              .withValues(alpha: 0.13 * detail),
+                        ],
+                      )
+                    : null,
                 borderRadius: BorderRadius.circular(999),
+                border: selected
+                    ? Border.all(
+                        color: BttColors.gold.withValues(alpha: 0.22 * detail))
+                    : null,
               ),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -325,49 +430,46 @@ class FoldingNavBar extends StatelessWidget {
                   Icon(
                     selected ? d.selectedIcon : d.icon,
                     color: color,
-                    size: lerpDouble(16, 23, t),
+                    size: lerpDouble(16, 22, t),
                   ),
-                  // Label space collapses with the fold; the gradient
-                  // rule under the selected label is the one jewel.
                   ClipRect(
                     child: Align(
                       alignment: Alignment.topCenter,
                       heightFactor: detail,
-                      child: Opacity(
-                        opacity: detail,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const SizedBox(height: 3),
-                            Text(
-                              d.label.toUpperCase(),
-                              maxLines: 1,
-                              softWrap: false,
-                              overflow: TextOverflow.fade,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .labelSmall
-                                  ?.copyWith(
-                                    color: color,
-                                    fontSize: 10,
-                                    letterSpacing: 1.6,
-                                    fontWeight: selected
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
-                                  ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox(height: 3),
+                          Text(
+                            d.label.toUpperCase(),
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.fade,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodyMedium
+                                ?.copyWith(
+                                  color: color,
+                                  fontSize: 8.5,
+                                  letterSpacing: 1.6,
+                                  fontWeight: selected
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                ),
+                          ),
+                          const SizedBox(height: 3),
+                          Container(
+                            width: 20,
+                            height: 2,
+                            decoration: BoxDecoration(
+                              // The BT thread: the monogram gradient's
+                              // one appearance in the chrome.
+                              gradient:
+                                  selected ? BttColors.accentGradient : null,
+                              borderRadius: BorderRadius.circular(1),
                             ),
-                            const SizedBox(height: 3),
-                            Container(
-                              width: 18,
-                              height: 2,
-                              decoration: BoxDecoration(
-                                gradient:
-                                    selected ? BttColors.accentGradient : null,
-                                borderRadius: BorderRadius.circular(1),
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -381,8 +483,8 @@ class FoldingNavBar extends StatelessWidget {
   }
 }
 
-/// Thin gradient arc just outside the folded circle, from twelve
-/// o'clock, clockwise — the mini-player's progress, folded.
+/// Thin gold arc just outside the folded circle, from twelve o'clock,
+/// clockwise — the mini-player's progress, folded.
 class _PlaybackArcPainter extends CustomPainter {
   final double progress;
   final List<Color> colors;
@@ -400,7 +502,7 @@ class _PlaybackArcPainter extends CustomPainter {
     );
     final paint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2
+      ..strokeWidth = 2.4
       ..strokeCap = StrokeCap.round
       ..shader = SweepGradient(
         colors: colors,

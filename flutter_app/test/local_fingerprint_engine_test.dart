@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:btmu/features/x1/local_fingerprint_engine.dart';
+import 'package:btmu/core/utilities/local_fingerprint_engine.dart';
 
 Float64List _synthChord(
   List<double> freqsHz,

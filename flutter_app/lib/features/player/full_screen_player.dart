@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
@@ -8,6 +10,7 @@ import 'package:btmu/app/btt_page_route.dart';
 import 'package:btmu/app/providers/app_providers.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
 import 'package:btmu/app/widgets/btt_artwork.dart';
+import 'package:btmu/app/widgets/noir_salon.dart';
 import 'package:btmu/core/services/btt_audio_handler.dart';
 import 'package:btmu/data/models/track.dart';
 import 'package:btmu/features/audio_settings/audio_settings_screen.dart';
@@ -283,229 +286,182 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
               final currentMs =
                   position.inMilliseconds.toDouble().clamp(0.0, maxMs);
 
-              return Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-                child: Column(
-                  children: [
-                    _buildDismissDetector(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 44,
-                            height: 5,
-                            decoration: BoxDecoration(
-                              color: BttColors.borderStrong,
-                              borderRadius: BorderRadius.circular(3),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              IconButton(
-                                icon: const Icon(
-                                    Icons.keyboard_arrow_down_rounded,
-                                    size: 30),
-                                onPressed: () => Navigator.of(context).pop(),
-                              ),
-                              Expanded(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      'NOW PLAYING',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .labelSmall
-                                          ?.copyWith(
-                                            letterSpacing: 2.6,
-                                            color: BttColors.textSecondary,
-                                          ),
-                                    ),
-                                    if (handler.queueSourceLabel != null &&
-                                        handler.queueSourceLabel!.isNotEmpty)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 3),
-                                        child: Text(
-                                          handler.queueSourceLabel!
-                                              .toUpperCase(),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .labelSmall
-                                              ?.copyWith(
-                                                letterSpacing: 2,
-                                                color: BttColors.textMuted,
-                                              ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                              IconButton(
-                                icon: Icon(
-                                  track.isFavorite
-                                      ? Icons.favorite_rounded
-                                      : Icons.favorite_border_rounded,
-                                  color: track.isFavorite
-                                      ? BttColors.accentMagenta
-                                      : BttColors.textSecondary,
-                                ),
-                                onPressed: () async {
-                                  await ref
-                                      .read(libraryRepositoryProvider)
-                                      .toggleFavorite(
-                                          track.id, !track.isFavorite);
-                                  ref.invalidate(libraryTracksProvider);
-                                },
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          _buildTabSwitcher(context),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    if (_tab == _PlayerTab.player) ...[
-                      Expanded(
-                        // Player tab is fully non-scrollable: the whole
-                        // sheet is a dismiss zone here.
-                        child: _buildDismissDetector(
+              // Noir Salon (3.2, mockup 03): the artwork's own colours
+              // blurred into the room behind it, gold frame, serif title,
+              // Sharbon on the gold line, machined gold disc, queue card.
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  BttArtworkRoom(
+                    artworkPath: track.artworkPath,
+                    artworkUrl: track.artworkUrl,
+                    seed: track.id,
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 10, 22, 12),
+                    child: Column(
+                      children: [
+                        _buildDismissDetector(
                           child: Column(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Spacer(),
-                              _buildArtwork(track),
-                              const Spacer(),
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  track.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .displayMedium
-                                      ?.copyWith(
-                                        fontSize: 30,
-                                        letterSpacing: -0.8,
-                                        fontWeight: FontWeight.w800,
-                                      ),
+                              Container(
+                                width: 44,
+                                height: 5,
+                                decoration: BoxDecoration(
+                                  color: BttColors.gold.withValues(alpha: 0.4),
+                                  borderRadius: BorderRadius.circular(3),
                                 ),
                               ),
-                              const SizedBox(height: 4),
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  '${track.artist}  ·  ${track.album}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodyMedium
-                                      ?.copyWith(fontSize: 15),
-                                ),
-                              ),
-                              const SizedBox(height: 18),
-                              _buildSeekSection(context, handler, position,
-                                  maxMs, currentMs, playing),
-                              const SizedBox(height: 14),
-                              _buildTransportRow(handler, playing),
-                              const SizedBox(height: 18),
-                              Divider(color: BttColors.borderSubtle, height: 1),
-                              const SizedBox(height: 6),
+                              const SizedBox(height: 10),
                               Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceEvenly,
                                 children: [
-                                  TextButton.icon(
-                                    onPressed: () {
+                                  NoirIconButton(
+                                    icon: Icons.keyboard_arrow_down_rounded,
+                                    tooltip: 'Close player',
+                                    onPressed: () =>
+                                        Navigator.of(context).pop(),
+                                  ),
+                                  Expanded(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const NoirEyebrow('Now playing'),
+                                        if (handler.queueSourceLabel != null &&
+                                            handler
+                                                .queueSourceLabel!.isNotEmpty)
+                                          Padding(
+                                            padding:
+                                                const EdgeInsets.only(top: 3),
+                                            child: Text(
+                                              handler.queueSourceLabel!,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .bodyMedium
+                                                  ?.copyWith(fontSize: 12),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  // Everything the old footer carried that is
+                                  // not Lyrics / Equaliser / Queue.
+                                  PopupMenuButton<String>(
+                                    tooltip: 'More',
+                                    color: BttColors.bgElevated,
+                                    icon: Container(
+                                      width: 42,
+                                      height: 42,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: BttColors.bgElevated
+                                            .withValues(alpha: 0.55),
+                                        border: Border.all(
+                                            color: BttColors.borderStrong),
+                                      ),
+                                      child: Icon(Icons.more_horiz_rounded,
+                                          color: BttColors.textPrimary,
+                                          size: 19),
+                                    ),
+                                    onSelected: (value) {
                                       Navigator.of(context).push(
                                         BttPageRoute<void>(
-                                          builder: (_) =>
-                                              const AudioSettingsScreen(),
+                                          builder: (_) => value == 'boost'
+                                              ? const AudioSettingsScreen()
+                                              : const SmartRemixScreen(),
                                         ),
                                       );
                                     },
-                                    icon: Icon(Icons.graphic_eq_rounded,
-                                        color: BttColors.textSecondary),
-                                    label: Text(
-                                      'Boost ${audioSettings.boostPercent}%',
-                                      style: TextStyle(
-                                          color: BttColors.textPrimary),
-                                    ),
-                                  ),
-                                  TextButton.icon(
-                                    onPressed: () {
-                                      Navigator.of(context).push(
-                                        BttPageRoute<void>(
-                                          builder: (_) =>
-                                              const SmartRemixScreen(),
-                                        ),
-                                      );
-                                    },
-                                    icon: Icon(Icons.auto_awesome_outlined,
-                                        color: BttColors.textSecondary),
-                                    label: Text(
-                                      'Smart Remix',
-                                      style: TextStyle(
-                                          color: BttColors.textPrimary),
-                                    ),
-                                  ),
-                                  TextButton.icon(
-                                    onPressed: () => showUpNextSheet(context),
-                                    icon: Icon(Icons.queue_music_rounded,
-                                        color: BttColors.textSecondary),
-                                    label: Text(
-                                      'Up Next',
-                                      style: TextStyle(
-                                          color: BttColors.textPrimary),
-                                    ),
+                                    itemBuilder: (_) => [
+                                      PopupMenuItem(
+                                        value: 'boost',
+                                        child: Text(
+                                            'Boost ${audioSettings.boostPercent}% & limiter'),
+                                      ),
+                                      const PopupMenuItem(
+                                        value: 'remix',
+                                        child: Text('Smart Remix'),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 10),
                             ],
                           ),
                         ),
-                      ),
-                    ] else ...[
-                      // Lyrics load lazily: LyricsView is only built (and
-                      // only fetches) once this tab is opened.
-                      // NOTE: the lyrics ListView is deliberately NOT wrapped
-                      // in the dismiss detector — it must keep scrolling.
-                      // The header above and the seek/transport block below
-                      // are the dismiss zones in this tab.
-                      Expanded(
-                        child: LyricsView(
-                          track: track,
-                          position: position,
-                          duration: Duration(seconds: totalSeconds),
-                          onSeek: (target) => handler.seek(target),
-                          lyricsService: _lyricsService,
-                          onClose: () =>
-                              setState(() => _tab = _PlayerTab.player),
-                        ),
-                      ),
-                      _buildDismissDetector(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const SizedBox(height: 14),
-                            _buildSeekSection(context, handler, position, maxMs,
-                                currentMs, playing),
-                            const SizedBox(height: 14),
-                            _buildTransportRow(handler, playing),
-                            const SizedBox(height: 10),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
+                        const SizedBox(height: 8),
+                        if (_tab == _PlayerTab.player) ...[
+                          Expanded(
+                            // Player tab is fully non-scrollable: the whole
+                            // sheet is a dismiss zone here.
+                            child: _buildDismissDetector(
+                              child: Column(
+                                children: [
+                                  const Spacer(),
+                                  _buildArtwork(track),
+                                  const Spacer(),
+                                  _buildTitle(context, track),
+                                  const SizedBox(height: 8),
+                                  _buildSeekSection(context, handler, position,
+                                      maxMs, currentMs, playing),
+                                  const SizedBox(height: 6),
+                                  _buildTransportRow(handler, playing),
+                                  const SizedBox(height: 12),
+                                  _buildQueueCard(context, handler, state),
+                                  const SizedBox(height: 10),
+                                  _buildSalonButtons(context, handler),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'BTMUS BY TABOUBI AHMED',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(
+                                          fontSize: 8,
+                                          letterSpacing: 2.6,
+                                          color: BttColors.textMuted,
+                                        ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ] else ...[
+                          // Lyrics load lazily: LyricsView is only built (and
+                          // only fetches) once this tab is opened.
+                          // NOTE: the lyrics ListView is deliberately NOT wrapped
+                          // in the dismiss detector — it must keep scrolling.
+                          Expanded(
+                            child: LyricsView(
+                              track: track,
+                              position: position,
+                              duration: Duration(seconds: totalSeconds),
+                              onSeek: (target) => handler.seek(target),
+                              lyricsService: _lyricsService,
+                              onClose: () =>
+                                  setState(() => _tab = _PlayerTab.player),
+                            ),
+                          ),
+                          _buildDismissDetector(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const SizedBox(height: 10),
+                                _buildSeekSection(context, handler, position,
+                                    maxMs, currentMs, playing),
+                                const SizedBox(height: 6),
+                                _buildTransportRow(handler, playing),
+                                const SizedBox(height: 6),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
               );
             },
           );
@@ -546,85 +502,224 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
           ),
         );
       },
-      child: Hero(
-        tag: 'artwork-${track.id}',
-        flightShuttleBuilder: _artworkFlightShuttle,
-        child: BttArtwork(
-          artworkPath: track.artworkPath,
-          artworkUrl: track.artworkUrl,
-          size: MediaQuery.of(context).size.width * 0.74,
-          radius: 26,
+      child: Container(
+        // The gold frame: machined gradient, deep coloured shadow.
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              BttColors.gold.withValues(alpha: 0.75),
+              BttColors.goldDeep.withValues(alpha: 0.45),
+              BttColors.plum,
+              BttColors.goldDeep.withValues(alpha: 0.6),
+            ],
+          ),
+          borderRadius: BorderRadius.circular(32),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x6607030E),
+              blurRadius: 44,
+              offset: Offset(0, 22),
+            ),
+          ],
+        ),
+        child: Hero(
+          tag: 'artwork-${track.id}',
+          flightShuttleBuilder: _artworkFlightShuttle,
+          child: BttArtwork(
+            artworkPath: track.artworkPath,
+            artworkUrl: track.artworkUrl,
+            seed: track.id,
+            // As large as the sheet honestly allows beside the queue card.
+            size: math
+                .min(MediaQuery.of(context).size.width * 0.78,
+                    _sheetHeightOf(context) * 0.335)
+                .clamp(170.0, 340.0),
+            radius: 26,
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildTabSwitcher(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: BttColors.bgCard,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: BttColors.borderSubtle),
-      ),
-      child: Row(
-        children: [
-          _buildTabButton(
-            label: 'Player',
-            icon: Icons.music_note_rounded,
-            selected: _tab == _PlayerTab.player,
-            onTap: () => setState(() => _tab = _PlayerTab.player),
-          ),
-          _buildTabButton(
-            label: 'Lyrics',
-            icon: Icons.mic_rounded,
-            selected: _tab == _PlayerTab.lyrics,
-            onTap: () => setState(() => _tab = _PlayerTab.lyrics),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTabButton({
-    required String label,
-    required IconData icon,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          decoration: BoxDecoration(
-            color: selected ? BttColors.bgCardHighlight : Colors.transparent,
-            borderRadius: BorderRadius.circular(999),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+  /// Artist engraved, serif title, the heart in its glass circle.
+  Widget _buildTitle(BuildContext context, Track track) {
+    final theme = Theme.of(context).textTheme;
+    final sub = [
+      if (track.album.isNotEmpty && track.album != 'Single') track.album,
+      if (track.format.isNotEmpty) track.format.toUpperCase(),
+    ].join('  ·  ');
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                icon,
-                size: 16,
-                color:
-                    selected ? BttColors.textPrimary : BttColors.textSecondary,
-              ),
-              const SizedBox(width: 6),
+              NoirEyebrow(track.artist),
+              const SizedBox(height: 5),
               Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected
-                      ? BttColors.textPrimary
-                      : BttColors.textSecondary,
-                ),
+                track.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.displayMedium?.copyWith(fontSize: 32),
               ),
+              if (sub.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  sub,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.bodyMedium?.copyWith(fontSize: 12.5),
+                ),
+              ],
             ],
           ),
         ),
-      ),
+        const SizedBox(width: 12),
+        NoirIconButton(
+          icon: track.isFavorite
+              ? Icons.favorite_rounded
+              : Icons.favorite_border_rounded,
+          tooltip: track.isFavorite ? 'Remove favourite' : 'Favourite',
+          onPressed: () async {
+            await ref
+                .read(libraryRepositoryProvider)
+                .toggleFavorite(track.id, !track.isFavorite);
+            ref.invalidate(libraryTracksProvider);
+          },
+        ),
+      ],
+    );
+  }
+
+  /// Next in queue, honestly: the real next track when order is known
+  /// (no shuffle), otherwise the queue's real size. Tapping opens Up Next.
+  Widget _buildQueueCard(
+      BuildContext context, BttAudioHandler handler, PlaybackState? state) {
+    return StreamBuilder<List<Track>>(
+      stream: handler.queueStream,
+      initialData: handler.currentTracks,
+      builder: (context, snap) {
+        final queue = snap.data ?? handler.currentTracks;
+        if (queue.length < 2) return const SizedBox.shrink();
+        final index = state?.queueIndex ?? 0;
+        Track? next;
+        if (!handler.isShuffleEnabled) {
+          if (index + 1 < queue.length) {
+            next = queue[index + 1];
+          } else if (handler.repeatMode == AudioServiceRepeatMode.all) {
+            next = queue.first;
+          }
+        }
+        final theme = Theme.of(context).textTheme;
+        return Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: () => showUpNextSheet(context),
+            borderRadius: BorderRadius.circular(20),
+            child: Container(
+              decoration: noirGlassDecoration(radius: 20),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+              child: Row(
+                children: [
+                  Icon(Icons.queue_music_rounded,
+                      color: BttColors.gold, size: 20),
+                  const SizedBox(width: 13),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        NoirEyebrow(
+                            next != null ? 'Next in queue' : 'In queue'),
+                        const SizedBox(height: 3),
+                        Text(
+                          next != null
+                              ? [
+                                  next.title,
+                                  if (noirDuration(next.durationSeconds)
+                                      .isNotEmpty)
+                                    noirDuration(next.durationSeconds),
+                                ].join('  ·  ')
+                              : '${queue.length} tracks${handler.isShuffleEnabled ? '  ·  shuffle' : ''}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.titleMedium?.copyWith(fontSize: 14.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded,
+                      color: BttColors.textMuted, size: 19),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Lyrics / Equaliser / Queue, as in the mockup. Equaliser is the audio
+  /// settings screen (EQ, boost and limiter); Boost also sits in the
+  /// header menu with its live percentage.
+  Widget _buildSalonButtons(BuildContext context, BttAudioHandler handler) {
+    Widget button(IconData icon, String label, VoidCallback onTap) {
+      return Expanded(
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(18),
+            child: Container(
+              height: 47,
+              decoration: noirGlassDecoration(radius: 18, shadow: false),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, color: BttColors.gold, size: 17),
+                  const SizedBox(width: 7),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: BttColors.textPrimary,
+                            fontSize: 12.5,
+                          ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final queueLength = handler.currentTracks.length;
+    return Row(
+      children: [
+        button(Icons.music_note_rounded, 'Lyrics',
+            () => setState(() => _tab = _PlayerTab.lyrics)),
+        const SizedBox(width: 10),
+        button(Icons.tune_rounded, 'Equaliser', () {
+          Navigator.of(context).push(
+            BttPageRoute<void>(builder: (_) => const AudioSettingsScreen()),
+          );
+        }),
+        const SizedBox(width: 10),
+        button(
+          Icons.queue_music_rounded,
+          queueLength > 0 ? 'Queue · $queueLength' : 'Queue',
+          () => showUpNextSheet(context),
+        ),
+      ],
     );
   }
 
@@ -669,7 +764,11 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                     width: trackWidth * progress,
                     height: 4,
                     decoration: BoxDecoration(
-                      gradient: BttColors.accentGradient,
+                      gradient: LinearGradient(colors: [
+                        BttColors.goldDeep,
+                        BttColors.goldBright,
+                        BttColors.gold,
+                      ]),
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -694,12 +793,34 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
           },
         ),
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(_fmt(position), style: Theme.of(context).textTheme.labelSmall),
             Text(
-              _fmt(Duration(milliseconds: maxMs.round())),
-              style: Theme.of(context).textTheme.labelSmall,
+              _fmt(position),
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: BttColors.gold,
+                fontSize: 11.5,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            Expanded(
+              child: Text(
+                playing ? 'SHARBON IS LISTENING' : '',
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      fontSize: 8.5,
+                      letterSpacing: 2.4,
+                      color: BttColors.textMuted,
+                    ),
+              ),
+            ),
+            Text(
+              '-${_fmt(Duration(milliseconds: (maxMs - currentMs).round().clamp(0, 36000000)))}',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                fontSize: 11.5,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ],
         ),
@@ -714,9 +835,8 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
         IconButton(
           icon: Icon(
             Icons.shuffle_rounded,
-            color: handler.isShuffleEnabled
-                ? BttColors.accentPink
-                : BttColors.textMuted,
+            color:
+                handler.isShuffleEnabled ? BttColors.gold : BttColors.textMuted,
           ),
           onPressed: () => handler.setShuffleMode(
             handler.isShuffleEnabled
@@ -731,37 +851,19 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
             handler.skipToPrevious();
           },
         ),
-        // 3.1: one solid ivory disc (the theme's textPrimary, so Mono
-        // and Aurora keep theirs), dark glyph, no coloured glow.
-        Container(
-          width: 72,
-          height: 72,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: BttColors.textPrimary,
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x66000000),
-                blurRadius: 24,
-                offset: Offset(0, 8),
-              ),
-            ],
-          ),
-          child: IconButton(
-            icon: Icon(
-              playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              color: BttColors.bgObsidian,
-              size: 36,
-            ),
-            onPressed: () {
-              HapticFeedback.lightImpact();
-              if (playing) {
-                handler.pause();
-              } else {
-                handler.play();
-              }
-            },
-          ),
+        // The machined gold disc (mockup 03).
+        GoldDisc(
+          size: 76,
+          icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+          tooltip: playing ? 'Pause' : 'Play',
+          onTap: () {
+            HapticFeedback.lightImpact();
+            if (playing) {
+              handler.pause();
+            } else {
+              handler.play();
+            }
+          },
         ),
         IconButton(
           icon: const Icon(Icons.skip_next_rounded, size: 38),
@@ -777,7 +879,7 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                 : Icons.repeat_rounded,
             color: handler.repeatMode == AudioServiceRepeatMode.none
                 ? BttColors.textMuted
-                : BttColors.accentMagenta,
+                : BttColors.gold,
           ),
           onPressed: () {
             final next = switch (handler.repeatMode) {

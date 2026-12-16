@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:btmu/app/providers/app_providers.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
 import 'package:btmu/app/widgets/btt_artwork.dart';
+import 'package:btmu/app/widgets/noir_salon.dart';
 import 'package:btmu/data/models/track.dart';
 import 'package:btmu/features/player/full_screen_player.dart';
 import 'package:btmu/features/player/sharbon_cursor.dart';
@@ -103,19 +104,7 @@ class MiniPlayer extends ConsumerWidget {
                 margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: BttColors.bgElevated,
-                  borderRadius:
-                      BorderRadius.circular(BttColors.tokens.cardRadius),
-                  border: Border.all(color: BttColors.borderStrong),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x66000000),
-                      blurRadius: 18,
-                      offset: Offset(0, 8),
-                    ),
-                  ],
-                ),
+                decoration: noirGlassDecoration(radius: 22),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -127,6 +116,7 @@ class MiniPlayer extends ConsumerWidget {
                           child: BttArtwork(
                             artworkPath: track.artworkPath,
                             artworkUrl: track.artworkUrl,
+                            seed: track.id,
                             size: 44,
                             radius: 10,
                           ),
@@ -158,21 +148,16 @@ class MiniPlayer extends ConsumerWidget {
                             ],
                           ),
                         ),
-                        // 3.1 restraint: no gradient disc, no glow. A
-                        // plain ivory glyph; the gradient lives only in
-                        // the progress line under Sharbon.
-                        IconButton(
-                          constraints:
-                              const BoxConstraints(minWidth: 44, minHeight: 44),
-                          padding: EdgeInsets.zero,
-                          icon: Icon(
-                            playing
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            color: BttColors.textPrimary,
-                            size: 26,
-                          ),
-                          onPressed: () {
+                        // A small gold disc; folded, the circle's gold
+                        // arc carries the progress and a tap restores
+                        // these controls — never lost silently.
+                        GoldDisc(
+                          size: 42,
+                          icon: playing
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          tooltip: playing ? 'Pause' : 'Play',
+                          onTap: () {
                             HapticFeedback.lightImpact();
                             if (playing) {
                               handler.pause();
@@ -181,6 +166,7 @@ class MiniPlayer extends ConsumerWidget {
                             }
                           },
                         ),
+                        const SizedBox(width: 4),
                         IconButton(
                           constraints:
                               const BoxConstraints(minWidth: 44, minHeight: 44),
@@ -231,7 +217,11 @@ class MiniPlayer extends ConsumerWidget {
                                         child: Container(
                                           height: 3,
                                           decoration: BoxDecoration(
-                                            gradient: BttColors.accentGradient,
+                                            gradient: LinearGradient(colors: [
+                                              BttColors.goldDeep,
+                                              BttColors.goldBright,
+                                              BttColors.gold,
+                                            ]),
                                           ),
                                         ),
                                       ),

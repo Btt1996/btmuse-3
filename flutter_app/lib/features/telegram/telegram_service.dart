@@ -1,7 +1,9 @@
 import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+
 import '../../core/errors/app_failure.dart';
 import '../../core/networking/api_client.dart';
 import '../../core/utilities/audio_validator.dart';
@@ -93,7 +95,8 @@ List<TelegramAudioEntry> parseTelegramAudioEntries(List<dynamic> updates) {
     if (msg == null) continue;
 
     final chat = msg['chat'] as Map?;
-    final chatTitle = (chat?['title'] as String?) ??
+    final chatTitle =
+        (chat?['title'] as String?) ??
         (chat?['username'] as String?) ??
         'Direct Bot Chat';
     final date = (msg['date'] as int?) ?? 0;
@@ -105,13 +108,18 @@ List<TelegramAudioEntry> parseTelegramAudioEntries(List<dynamic> updates) {
     if (audio != null) {
       final fileId = audio['file_id'] as String?;
       if (fileId == null || !seenFileIds.add(fileId)) continue;
-      final fileName = (audio['file_name'] as String?) ?? '${audio['title'] ?? 'track'}.mp3';
+      final fileName =
+          (audio['file_name'] as String?) ?? '${audio['title'] ?? 'track'}.mp3';
       entries.add(
         TelegramAudioEntry(
           fileId: fileId,
           fileUniqueId: audio['file_unique_id'] as String?,
-          title: (audio['title'] as String?) ??
-              fileName.replaceAll(RegExp(r'\.[a-z0-9]+$', caseSensitive: false), ''),
+          title:
+              (audio['title'] as String?) ??
+              fileName.replaceAll(
+                RegExp(r'\.[a-z0-9]+$', caseSensitive: false),
+                '',
+              ),
           performer: (audio['performer'] as String?) ?? 'Telegram Audio',
           fileName: fileName,
           durationSeconds: (audio['duration'] as int?) ?? 0,
@@ -124,7 +132,9 @@ List<TelegramAudioEntry> parseTelegramAudioEntries(List<dynamic> updates) {
       final fileName = (document['file_name'] as String?) ?? '';
       final ext = p.extension(fileName).toLowerCase().replaceFirst('.', '');
       final mime = ((document['mime_type'] as String?) ?? '').toLowerCase();
-      final isAudio = AudioValidator.supportedExtensions.contains(ext) || mime.startsWith('audio/');
+      final isAudio =
+          AudioValidator.supportedExtensions.contains(ext) ||
+          mime.startsWith('audio/');
       if (!isAudio) continue;
 
       final fileId = document['file_id'] as String?;
@@ -134,7 +144,10 @@ List<TelegramAudioEntry> parseTelegramAudioEntries(List<dynamic> updates) {
         TelegramAudioEntry(
           fileId: fileId,
           fileUniqueId: document['file_unique_id'] as String?,
-          title: fileName.replaceAll(RegExp(r'\.[a-z0-9]+$', caseSensitive: false), ''),
+          title: fileName.replaceAll(
+            RegExp(r'\.[a-z0-9]+$', caseSensitive: false),
+            '',
+          ),
           performer: 'Telegram Document',
           fileName: fileName,
           durationSeconds: 0,
@@ -193,11 +206,58 @@ bool isDownloadableTelegramEntry(TelegramAudioEntry entry) =>
         failed++;
     }
   }
-  return (imported: imported, alreadyInLibrary: alreadyInLibrary, failed: failed);
+  return (
+    imported: imported,
+    alreadyInLibrary: alreadyInLibrary,
+    failed: failed,
+  );
 }
 
 /// Per-file outcome of a batch ("Download All") run.
 enum TelegramBatchOutcome { imported, alreadyInLibrary, failed }
+
+/// A clear, step-named failure for a Telegram request (3.2).
+///
+/// The bot token travels in the request URL, so a raw [DioException]
+/// string would print the token on screen and into any log. This
+/// helper therefore builds the message from the step, the HTTP status
+/// and the failure kind only — never the URL, never `e.message`,
+/// never the exception as a cause.
+NetworkFailure telegramStepFailure(String step, DioException e) {
+  final status = e.response?.statusCode;
+  final detail = switch (e.type) {
+    DioExceptionType.connectionTimeout ||
+    DioExceptionType.sendTimeout ||
+    DioExceptionType.receiveTimeout => 'the connection timed out',
+    DioExceptionType.connectionError => 'no connection to Telegram',
+    DioExceptionType.cancel => 'cancelled',
+    _ => status == null ? 'network error' : 'HTTP $status',
+  };
+  final hint = switch (status) {
+    401 => ' Telegram rejected the bot token — copy it again from BotFather.',
+    404 => ' Telegram does not know that bot token.',
+    409 =>
+      ' Another copy of this bot is reading its updates (a webhook or '
+          'another app); stop that first.',
+    429 => ' Telegram is rate-limiting the bot; wait a minute.',
+    _ => '',
+  };
+  return NetworkFailure(
+    '$step failed: $detail.$hint',
+    code: 'telegram_step_failed',
+  );
+}
+
+/// What an empty `getUpdates` scan means, said where the empty list
+/// is (3.2). The queue is not an archive: Telegram keeps unconfirmed
+/// updates about 24 hours, returns the earliest 100, and reading with
+/// an offset — the bot-link poller does — confirms and clears them.
+const String telegramEmptyQueueNote =
+    'No audio is waiting for this bot. Telegram only keeps about '
+    '24 hours of unread updates (the earliest 100), and reading them '
+    'on another phone or through the download bot clears the queue. '
+    'Send or forward the audio to the bot again, then scan within '
+    'the day.';
 
 class TelegramService {
   final ApiClient _apiClient;
@@ -217,7 +277,8 @@ class TelegramService {
       final data = res.data ?? {};
       if (data['ok'] != true || data['result'] == null) {
         throw AuthorizationFailure(
-          (data['description'] as String?) ?? 'Telegram rejected the bot token.',
+          (data['description'] as String?) ??
+              'Telegram rejected the bot token.',
         );
       }
       final bot = Map<String, dynamic>.from(data['result'] as Map);
@@ -227,27 +288,32 @@ class TelegramService {
         botId: (bot['id'] as int?) ?? 0,
       );
     } on DioException catch (e) {
-      throw NetworkFailure(
-        'Telegram token verification failed (${e.response?.statusCode ?? 'network error'}).',
-        cause: e,
-      );
+      throw telegramStepFailure('Verifying the bot token', e);
     }
   }
 
-  Future<List<TelegramAudioEntry>> fetchAccessibleAudioMessages(String botToken) async {
+  Future<List<TelegramAudioEntry>> fetchAccessibleAudioMessages(
+    String botToken,
+  ) async {
     final clean = botToken.trim();
-    final res = await _apiClient.dio.get<Map<String, dynamic>>(
-      'https://api.telegram.org/bot$clean/getUpdates',
-      queryParameters: {
-        'allowed_updates': '["message","channel_post"]',
-        'limit': 100,
-      },
-    );
+    final Response<Map<String, dynamic>> res;
+    try {
+      res = await _apiClient.dio.get<Map<String, dynamic>>(
+        'https://api.telegram.org/bot$clean/getUpdates',
+        queryParameters: {
+          'allowed_updates': '["message","channel_post"]',
+          'limit': 100,
+        },
+      );
+    } on DioException catch (e) {
+      throw telegramStepFailure('Scanning the bot for audio', e);
+    }
 
     final data = res.data ?? {};
     if (data['ok'] != true) {
       throw AuthorizationFailure(
-        (data['description'] as String?) ?? 'Unable to fetch Telegram bot updates.',
+        (data['description'] as String?) ??
+            'Unable to fetch Telegram bot updates.',
       );
     }
 
@@ -298,24 +364,31 @@ class TelegramService {
     }
 
     final clean = botToken.trim();
-    final infoRes = await _apiClient.dio.get<Map<String, dynamic>>(
-      'https://api.telegram.org/bot$clean/getFile',
-      queryParameters: {'file_id': entry.fileId},
-      cancelToken: cancelToken,
-    );
+    final Response<Map<String, dynamic>> infoRes;
+    try {
+      infoRes = await _apiClient.dio.get<Map<String, dynamic>>(
+        'https://api.telegram.org/bot$clean/getFile',
+        queryParameters: {'file_id': entry.fileId},
+        cancelToken: cancelToken,
+      );
+    } on DioException catch (e) {
+      throw telegramStepFailure('Asking Telegram for the file', e);
+    }
     final infoData = infoRes.data ?? {};
     final filePath = infoData['result']?['file_path'] as String?;
     if (infoData['ok'] != true || filePath == null || filePath.isEmpty) {
       throw AuthorizationFailure(
-        (infoData['description'] as String?) ??
-            'Telegram could not resolve file path (possible Bot API size limit).',
+        (infoData['description'] as String?) ?? 'Telegram could not resolve file path (possible Bot API size limit).',
       );
     }
 
     final tempDir = await getTemporaryDirectory();
     final ext = p.extension(entry.fileName).replaceFirst('.', '');
     final tempFile = File(
-      p.join(tempDir.path, 'tg_${DateTime.now().millisecondsSinceEpoch}.${ext.isEmpty ? 'mp3' : ext}'),
+      p.join(
+        tempDir.path,
+        'tg_${DateTime.now().millisecondsSinceEpoch}.${ext.isEmpty ? 'mp3' : ext}',
+      ),
     );
 
     try {
@@ -325,7 +398,9 @@ class TelegramService {
         cancelToken: cancelToken,
         onReceiveProgress: (received, total) {
           final effectiveTotal = total > 0 ? total : entry.fileSizeBytes;
-          final pct = effectiveTotal > 0 ? (received / effectiveTotal).clamp(0.0, 1.0) : 0.0;
+          final pct = effectiveTotal > 0
+              ? (received / effectiveTotal).clamp(0.0, 1.0)
+              : 0.0;
           onProgress(pct, received, effectiveTotal);
         },
       );
@@ -336,7 +411,8 @@ class TelegramService {
           'Telegram returned an incomplete or empty audio file ($actualSize bytes).',
         );
       }
-      if (entry.fileSizeBytes > 4096 && actualSize < (entry.fileSizeBytes * 0.90)) {
+      if (entry.fileSizeBytes > 4096 &&
+          actualSize < (entry.fileSizeBytes * 0.90)) {
         throw ValidationFailure(
           'Telegram download interrupted: received $actualSize of ${entry.fileSizeBytes} bytes.',
         );
@@ -352,6 +428,9 @@ class TelegramService {
         deleteSourceAfterCopy: true,
         telegramFileUniqueId: entry.fileUniqueId,
       );
+    } on DioException catch (e) {
+      if (await tempFile.exists()) await tempFile.delete();
+      throw telegramStepFailure('Downloading the file from Telegram', e);
     } catch (e) {
       if (await tempFile.exists()) await tempFile.delete();
       rethrow;

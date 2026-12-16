@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:btmu/app/platform_copy.dart';
 import 'package:btmu/app/providers/app_providers.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
 import 'package:btmu/data/models/track.dart';
@@ -19,8 +20,8 @@ import 'package:btmu/data/repositories/library_repository.dart';
 ///   ([LibraryRepository.deleteTrack]); there is no file-only or
 ///   row-only delete path in this screen.
 /// * Free space is reported as unavailable rather than guessed: no
-///   disk-space plugin is currently a dependency. iOS Settings >
-///   General > iPhone Storage shows device free space.
+///   disk-space plugin is currently a dependency; the phone's own
+///   storage settings show it (`PlatformCopy.freeSpaceNote`).
 class StorageDashboardScreen extends ConsumerStatefulWidget {
   const StorageDashboardScreen({super.key});
 
@@ -237,8 +238,8 @@ class _StorageSummaryCard extends StatelessWidget {
     final localCount = stats.trackCountBySource['local_file'] ?? 0;
     final telegramBytes = stats.bytesBySource['telegram'] ?? 0;
     final telegramCount = stats.trackCountBySource['telegram'] ?? 0;
-    // Every other source_provider value is an X2 acquisition provider
-    // (audius, deezer, direct_url, ...): group them as X2 downloads.
+    // Every other source_provider value is a legacy import source
+    // from before 3.2 (or a phone transfer): one honest group.
     var x2Bytes = 0;
     var x2Count = 0;
     stats.bytesBySource.forEach((source, bytes) {
@@ -291,7 +292,7 @@ class _StorageSummaryCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           _SourceRow(
-            label: 'X2 downloads',
+            label: 'Other imports',
             count: x2Count,
             bytes: x2Bytes,
             totalBytes: stats.totalBytes,
@@ -304,8 +305,7 @@ class _StorageSummaryCard extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Free space: not available in-app (no disk-space plugin). '
-                  'Check iOS Settings > General > iPhone Storage.',
+                  PlatformCopy.current.freeSpaceNote,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 12),
                 ),
               ),

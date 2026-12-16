@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Networking (X2 providers, Telegram sync, update checks) -->
+    <!-- Networking (Telegram sync, playlist-match metadata, update checks) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Btmus Connect: NSD discovery on the same Wi-Fi (bonsoir holds the
          MulticastLock, required on Android 11; its plugin manifest also
@@ -10,8 +10,6 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-    <!-- Microphone for X1 identification (record plugin) -->
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Media playback notification on Android 13+ (audio_service) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application

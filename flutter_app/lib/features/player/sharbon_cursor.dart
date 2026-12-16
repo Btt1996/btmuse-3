@@ -10,7 +10,7 @@ import 'package:flutter/material.dart';
 /// because the thumb / cursor variants add a faint light outline and two
 /// tiny eye dots; the fill itself stays black, as Sharbon is.
 ///
-/// v3.0.5, item 14.
+/// v3.0.5, item 14. 3.2: he wears the Noir Salon gold collar.
 void paintSharbonSilhouette(
   Canvas canvas,
   Rect bounds, {
@@ -78,6 +78,21 @@ void paintSharbonSilhouette(
     ..close();
   canvas.drawPath(ears, fill);
   if (outline != null) canvas.drawPath(ears, outline);
+
+  // The gold collar (3.2): a champagne arc under the chin and one bell.
+  final collar = Path()
+    ..moveTo(6.0, 9.4)
+    ..quadraticBezierTo(9.5, 11.4, 13.0, 9.4);
+  canvas.drawPath(
+    collar,
+    Paint()
+      ..color = const Color(0xFFE8C98A)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.1
+      ..strokeCap = StrokeCap.round,
+  );
+  canvas.drawCircle(
+      const Offset(9.5, 10.9), 0.95, Paint()..color = const Color(0xFFF0D69E));
 
   // Eyes: two tiny dots so the mark reads as a cat at ~20 px.
   if (eyeColor != null) {
@@ -155,8 +170,7 @@ class SharbonThumbShape extends SliderComponentShape {
   const SharbonThumbShape();
 
   @override
-  Size getPreferredSize(bool isEnabled, bool isDiscrete) =>
-      const Size(20, 20);
+  Size getPreferredSize(bool isEnabled, bool isDiscrete) => const Size(20, 20);
 
   @override
   void paint(
@@ -184,7 +198,7 @@ class SharbonThumbShape extends SliderComponentShape {
       canvas,
       Rect.fromCenter(center: thumbCenter, width: 20, height: 20),
       outlineColor: Colors.white.withValues(alpha: 0.35),
-      eyeColor: Colors.white,
+      eyeColor: const Color(0xFFE8C98A),
     );
   }
 }
@@ -250,7 +264,7 @@ class _SharbonIdleAnimationState extends State<SharbonIdleAnimation>
             child: SharbonCursor(
               size: 20,
               outlineColor: Colors.white.withValues(alpha: 0.30),
-              eyeColor: Colors.white,
+              eyeColor: const Color(0xFFE8C98A),
             ),
           ),
         );

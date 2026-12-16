@@ -10,7 +10,7 @@ import 'package:btmu/core/utilities/audio_validator.dart';
 import 'package:btmu/core/utilities/metadata_normalizer.dart';
 import 'package:btmu/core/utilities/sha256_helper.dart';
 import 'package:btmu/data/models/track.dart';
-import 'package:btmu/features/x1/local_fingerprint_engine.dart';
+import 'package:btmu/core/utilities/local_fingerprint_engine.dart';
 
 /// Human-readable byte count (B / KB / MB / GB), one decimal for MB+.
 String formatBytes(int bytes) {

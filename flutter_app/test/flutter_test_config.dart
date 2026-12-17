@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+// ignore: implementation_imports, depend_on_referenced_packages
+import 'package:test_api/src/backend/invoker.dart' as test_api;
 
 /// Golden comparator tolerant of CI reality:
 /// - Golden screenshots live outside the pushed tree (../../screenshots),
@@ -37,5 +39,12 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   goldenFileComparator = _TolerantGoldenComparator(
     File('test/flutter_test_config.dart').absolute.uri,
   );
+  setUp(() {
+    final live = test_api.Invoker.current?.liveTest;
+    live?.onError.listen((e) {
+      // ignore: avoid_print
+      print('::error::FAILED TEST: ${live.test.name} :: ${e.error}');
+    });
+  });
   await testMain();
 }

@@ -16,7 +16,7 @@ on:
 jobs:
   analyze-test-and-ipa:
     name: Analyze, Test & Build iOS IPA (com.ahmed.btmu)
-    runs-on: macos-14
+    runs-on: macos-latest
 
     defaults:
       run:

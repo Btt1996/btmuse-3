@@ -8,7 +8,18 @@ Bundle/package: `com.ahmed.btmu`.
 
 **Support Btmus:** Btmus is free. If it is useful to you, [support Taboubi Ahmed on Patreon](https://www.patreon.com/c/AhmedTaboubi).
 
-## Btmus 3.2 — Noir Salon (3.2.0+34)
+## Btmus 4.0 — BT rebrand (4.0.0+35, branch v4.0)
+
+Full official BT identity: btbg55 living sea, btsansfont, opening glide
+lockup, Charbon free in the app, 12 changeable icons (6 dark, 6 bright)
+with a system dark/bright default. New: music provider extension,
+playlist file/link (M3U/M3U8, live play, download if not live), scan
+data of song (real cover embedded in the file), import settings
+(major modifications from a GitHub repo or zip, sandboxed), and one
+`.btmu` backup file with all your songs for iCloud Drive / Google Drive.
+No Noir Salon, no Spotify, no SoundCloud.
+
+## Previous release: Btmus 3.2 — Noir Salon (3.2.0+34)
 
 **Download:** https://github.com/Btt1996/btmuse-3/releases/tag/v3.2.0
 

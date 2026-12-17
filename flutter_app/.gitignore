@@ -18,3 +18,4 @@ ios/Runner/GeneratedPluginRegistrant.*
 *.ipa
 *.dSYM.zip
 *.dSYM
+test/failures/

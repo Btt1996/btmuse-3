@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports, depend_on_referenced_packages
 import 'package:test_api/src/backend/invoker.dart' as test_api;
 
-/// Golden comparator tolerant of CI reality:
+/// Golden comparator tolerant of CI reality (run 21 lost its runner):
 /// - Golden screenshots live outside the pushed tree (../../screenshots),
 ///   so on CI the master file is absent. The widget still renders and
 ///   every non-pixel assertion still runs; only the pixel comparison

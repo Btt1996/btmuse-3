@@ -37,7 +37,14 @@ jobs:
           grep -q "PRODUCT_BUNDLE_IDENTIFIER = com.ahmed.btmu;" ios/Runner.xcodeproj/project.pbxproj
 
       - name: Install Dart dependencies
-        run: flutter pub get
+        run: |
+          # Generated files carry machine-local absolute paths (FLUTTER_ROOT
+          # in Generated.xcconfig, plugin paths in
+          # .flutter-plugins-dependencies). Never trust a committed copy:
+          # delete any stale ones so pub get regenerates them for this
+          # runner before CocoaPods reads them.
+          rm -f ios/Flutter/Generated.xcconfig .flutter-plugins-dependencies
+          flutter pub get
 
       - name: Run Dart static analyzer
         run: flutter analyze --no-fatal-infos

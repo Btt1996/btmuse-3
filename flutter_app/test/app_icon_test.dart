@@ -76,12 +76,17 @@ void main() {
             reason: o.id);
         expect(manifest, contains('@mipmap/ic_launcher_${o.id}'), reason: o.id);
         for (final d in ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
+          // These PNGs are binary assets: they must be uploaded to the
+          // repo (web UI / git), the text connector cannot push them.
+          // CI run 23 failed here only because the 70 Android mipmaps
+          // had not been uploaded to branch v4.0 yet.
           expect(
             File('android/app/src/main/res/mipmap-$d/'
                     'ic_launcher_${o.id}.png')
                 .existsSync(),
             isTrue,
-            reason: '${o.id} $d',
+            reason:
+                'missing android mipmap-$d/ic_launcher_${o.id}.png in repo',
           );
         }
       }

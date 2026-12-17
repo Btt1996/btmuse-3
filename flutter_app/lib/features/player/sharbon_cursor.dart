@@ -10,7 +10,7 @@ import 'package:flutter/material.dart';
 /// because the thumb / cursor variants add a faint light outline and two
 /// tiny eye dots; the fill itself stays black, as Sharbon is.
 ///
-/// v3.0.5, item 14. 3.2: he wears the Noir Salon gold collar.
+/// v3.0.5, item 14. 3.2: he wears the BT Sea gold collar.
 void paintSharbonSilhouette(
   Canvas canvas,
   Rect bounds, {

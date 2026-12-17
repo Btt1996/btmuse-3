@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 /// colors, accent gradient, corner radius, and list density, so switching
 /// themes changes the format of the design, not just its colors.
 ///
-/// * [BttThemeVariant.signature] — Noir Salon (3.2, Ahmed's chosen
+/// * [BttThemeVariant.signature] — BT Sea (3.2, Ahmed's chosen
 ///   direction): obsidian and plum, burgundy silk, champagne gold,
 ///   ivory serif display, 22 px cards, standard density. The BT
 ///   violet → magenta → pink-red gradient is reserved for the monogram
@@ -30,14 +30,14 @@ enum BttThemeVariant {
   String get id => name;
 
   String get displayName => switch (this) {
-        BttThemeVariant.signature => 'Noir Salon',
+        BttThemeVariant.signature => 'BT Sea',
         BttThemeVariant.mono => 'Mono',
         BttThemeVariant.aurora => 'Aurora',
       };
 
   String get description => switch (this) {
         BttThemeVariant.signature =>
-          'Obsidian and plum, burgundy silk, champagne gold, ivory serif. The private listening salon.',
+          'Official BT identity: living pale sea in deep dark, btsansfont, Sharbon.',
         BttThemeVariant.mono =>
           'Black & white. No hue, squarer cards, tighter lists — minimal and flat.',
         BttThemeVariant.aurora =>
@@ -69,7 +69,7 @@ class BttThemeTokens {
 
   final Color glassSurface;
 
-  /// Noir Salon materials (3.2). In Signature these are the champagne
+  /// BT Sea materials (3.2). In Signature these are the champagne
   /// golds, burgundy silk and plum of the approved mockups; Mono maps
   /// them to silver/grey and Aurora to amber/rose, so screens can ask
   /// for "the jewel" and every variant still answers in its own voice.
@@ -122,7 +122,7 @@ class BttThemeTokens {
   });
 }
 
-/// Signature — Noir Salon (3.2). Palette from the approved mockups:
+/// Signature — BT Sea (3.2). Palette from the approved mockups:
 /// obsidian `#07050C`, plum `#17101F`/`#24102E`, burgundy silk
 /// `#5B1A4E` → `#B92B57`, champagne `#E8C98A`/`#C69A58`/`#F0D69E`,
 /// ivory `#F4EEE5`, muted lilac-grey `#A99DB0`. Borders are gold-tinted,
@@ -134,33 +134,36 @@ class BttThemeTokens {
 /// gradient, jewelry only.
 const BttThemeTokens signatureTokens = BttThemeTokens(
   variant: BttThemeVariant.signature,
-  bgObsidian: Color(0xFF07050C),
-  bgElevated: Color(0xFF17101F),
-  bgCard: Color(0xFF1D1428),
-  bgCardHighlight: Color(0xFF24102E),
-  borderSubtle: Color(0x1FFFE2B4),
-  borderStrong: Color(0x3DFFE2B4),
-  accentViolet: Color(0xFF7C3AED),
-  accentMagenta: Color(0xFFB92B57),
-  accentPink: Color(0xFFE8C98A),
+  // Btmus 4.0 BT Sea: deep dark base, pale BT Blue + Terracotta liquids,
+  // ivory text opposite the dark sea. Legacy token names kept for call
+  // sites: gold = ivory jewel, silk = deep blue, plum = deep terracotta.
+  bgObsidian: Color(0xFF0A0A09),
+  bgElevated: Color(0xFF10181C),
+  bgCard: Color(0xFF141E24),
+  bgCardHighlight: Color(0xFF1C2A30),
+  borderSubtle: Color(0x1FFFFFFF),
+  borderStrong: Color(0x38FFFFFF),
+  accentViolet: Color(0xFF57B6D9),
+  accentMagenta: Color(0xFFE0704F),
+  accentPink: Color(0xFF7FD0EE),
   accentGradient: LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF6202E1), Color(0xFFC4009B), Color(0xFFF70E42)],
+    colors: [Color(0xFF1282AF), Color(0xFF57B6D9), Color(0xFFE0704F)],
   ),
-  glassSurface: Color(0x14FFF4E0),
-  gold: Color(0xFFE8C98A),
-  goldDeep: Color(0xFFC69A58),
-  goldBright: Color(0xFFF0D69E),
-  silk: Color(0xFF5B1A4E),
-  plum: Color(0xFF24102E),
+  glassSurface: Color(0x14FFFFFF),
+  gold: Color(0xFFFAF9F5),
+  goldDeep: Color(0xFF9E9688),
+  goldBright: Color(0xFFFFFFFF),
+  silk: Color(0xFF06384D),
+  plum: Color(0xFF4A1E14),
   success: Color(0xFF34D399),
-  textPrimary: Color(0xFFF4EEE5),
-  textSecondary: Color(0xFFA99DB0),
-  textMuted: Color(0xFF8F8299),
+  textPrimary: Color(0xFFFAF9F5),
+  textSecondary: Color(0xFFC9D4D8),
+  textMuted: Color(0xFF9E9688),
   danger: Color(0xFFEF4444),
   warning: Color(0xFFF59E0B),
-  cardRadius: 22,
+  cardRadius: 24,
   listDensity: VisualDensity.standard,
 );
 

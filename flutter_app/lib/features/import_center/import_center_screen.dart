@@ -12,13 +12,20 @@ import 'package:btmu/app/theme/btt_theme.dart';
 import 'package:btmu/features/connect/connect_screen.dart';
 import 'package:btmu/features/import_center/my_own_video_screen.dart';
 import 'package:btmu/features/import_center/playlist_match_screen.dart';
+import 'package:btmu/features/playlist_import/playlist_import_screen.dart';
+import 'package:btmu/features/provider/provider_screen.dart';
 import 'package:btmu/features/telegram/telegram_screen.dart';
 
-/// Import (3.2): five rows, nothing to configure.
+/// Import (design v2, 07-import): eyebrow IMPORT, "Music flows in",
+/// staggered glass cards with liquid island discs.
 ///
-/// Files, Telegram, Playlist match, My own video, Phone transfer —
-/// the Noir Salon mockup 06 shape: a gold medallion, a name, one plain
-/// sentence. Everything that used to crowd this screen (X1, X2,
+/// All five real import actions stay, mapped onto the v2 cards
+/// honestly: "Music provider" is the Phase 4 provider extension,
+/// Telegram keeps its own card (pill CONNECTED only when a bot token
+/// is actually stored), "Playlist file or link" is
+/// Playlist match (M3U/M3U8/link, matched to songs already owned —
+/// nothing is downloaded), then Files, My own video and Phone
+/// transfer. Everything that used to crowd this screen (X1, X2,
 /// SoundCloud, VK, Shazam, Piped/Invidious/Jamendo, custom providers,
 /// backend and bridge URLs, key fields) was an honest stub behind a
 /// setting nobody could fill in, and it is deleted, not hidden.
@@ -31,6 +38,27 @@ class ImportCenterScreen extends ConsumerStatefulWidget {
 
 class _ImportCenterScreenState extends ConsumerState<ImportCenterScreen> {
   bool _busyLocal = false;
+  bool _providerConnected = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProviderState();
+  }
+
+  /// The provider pill is a fact, not mockup copy: CONNECTED only
+  /// when a Telegram bot token is stored on this phone.
+  Future<void> _loadProviderState() async {
+    try {
+      final token = await ref.read(credentialsStoreProvider).getTelegramToken();
+      if (mounted) {
+        setState(() => _providerConnected = token != null && token.isNotEmpty);
+      }
+    } catch (_) {
+      // Secure storage unavailable (tests): pill stays CONNECT.
+    }
+  }
+
   int _batchDone = 0;
   int _batchTotal = 0;
   String? _lastStatus;
@@ -86,9 +114,8 @@ class _ImportCenterScreenState extends ConsumerState<ImportCenterScreen> {
           : 'Imported $imported of ${files.length} audio file(s)${failures.isNotEmpty ? ' · ${failures.length} skipped' : ''}.';
       // Inline status only — a SnackBar used to overlay the player.
       setState(
-        () => _lastStatus = failures.isEmpty
-            ? summary
-            : '$summary\n${failures.first}',
+        () => _lastStatus =
+            failures.isEmpty ? summary : '$summary\n${failures.first}',
       );
     } catch (e) {
       if (mounted) setState(() => _lastStatus = 'File import failed: $e');
@@ -136,7 +163,9 @@ class _ImportCenterScreenState extends ConsumerState<ImportCenterScreen> {
   }
 
   void _push(Widget screen) {
-    Navigator.of(context).push(BttPageRoute<void>(builder: (_) => screen));
+    Navigator.of(context)
+        .push(BttPageRoute<void>(builder: (_) => screen))
+        .then((_) => _loadProviderState());
   }
 
   @override
@@ -144,27 +173,26 @@ class _ImportCenterScreenState extends ConsumerState<ImportCenterScreen> {
     final copy = PlatformCopy.current;
     final text = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Import')),
+      backgroundColor: Colors.transparent,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        automaticallyImplyLeading: Navigator.of(context).canPop(),
+      ),
       body: ListView(
-        // Always scrollable: five rows fit most screens, and a swipe
+        // Always scrollable: the cards fit most screens, and a swipe
         // must still register for the folding bar.
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 176),
+        padding: const EdgeInsets.fromLTRB(22, 4, 22, 176),
         children: [
-          Text(
-            'BRING MUSIC IN',
-            style: text.labelSmall?.copyWith(
-              color: BttColors.gold,
-              letterSpacing: 2.2,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Five ways in. Nothing to configure, no keys, no servers.',
-            style: text.bodyMedium,
+          const V2Head(
+            eyebrow: 'Import',
+            headline: 'Music flows in',
+            sub: 'Connect a provider once.\n'
+                'It stays, like a stream into your sea.',
           ),
           if (_busyLocal && _batchTotal > 0) ...[
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             LinearProgressIndicator(value: _batchDone / _batchTotal),
             const SizedBox(height: 4),
             Text(
@@ -179,40 +207,72 @@ class _ImportCenterScreenState extends ConsumerState<ImportCenterScreen> {
               style: text.labelSmall?.copyWith(color: BttColors.goldBright),
             ),
           ],
-          const SizedBox(height: 20),
-          _ImportRow(
+          const SizedBox(height: 26),
+          V2Card(
+            island: V2Island.blue,
+            icon: Icons.waves_rounded,
+            title: 'Music provider',
+            subtitle: 'Connect a provider link once — search, files '
+                'or second link, it stays as an extension',
+            chevron: true,
+            onTap: () => _push(const ProviderScreen()),
+          ),
+          const SizedBox(height: 13),
+          V2Card(
+            island: V2Island.blue,
+            icon: Icons.send_rounded,
+            title: 'Telegram',
+            subtitle: 'Your Telegram bot — connect once, '
+                'it stays as an extension',
+            trailing: V2Pill(_providerConnected ? 'CONNECTED' : 'CONNECT'),
+            indent: 24,
+            onTap: () => _push(const TelegramScreen()),
+          ),
+          const SizedBox(height: 13),
+          V2Card(
+            island: V2Island.terra,
+            icon: Icons.waves_rounded,
+            title: 'Playlist file or link',
+            subtitle: 'M3U / M3U8 auto-detected · play, download if not live',
+            chevron: true,
+            indent: 24,
+            onTap: () => _push(const PlaylistImportScreen()),
+          ),
+          const SizedBox(height: 13),
+          V2Card(
+            island: V2Island.ivory,
+            icon: Icons.playlist_add_check_rounded,
+            title: 'Playlist match',
+            subtitle: 'Match a playlist to songs you already own',
+            chevron: true,
+            onTap: () => _push(const PlaylistMatchScreen()),
+          ),
+          const SizedBox(height: 13),
+          V2Card(
+            island: V2Island.ivory,
             icon: Icons.folder_open_rounded,
             title: 'Files',
             subtitle: copy.filesRowSubtitle,
+            chevron: true,
             onTap: _busyLocal ? null : _chooseFiles,
           ),
-          const SizedBox(height: 10),
-          _ImportRow(
-            icon: Icons.send_rounded,
-            title: 'Telegram',
-            subtitle: copy.telegramRowSubtitle,
-            onTap: () => _push(const TelegramScreen()),
-          ),
-          const SizedBox(height: 10),
-          _ImportRow(
-            icon: Icons.playlist_add_check_rounded,
-            title: 'Playlist match',
-            subtitle:
-                'A track list, matched against the music you already own.',
-            onTap: () => _push(const PlaylistMatchScreen()),
-          ),
-          const SizedBox(height: 10),
-          _ImportRow(
+          const SizedBox(height: 13),
+          V2Card(
+            island: V2Island.night,
             icon: Icons.smart_display_outlined,
             title: 'My own video',
-            subtitle: 'The file from your own channel, kept on this phone.',
+            subtitle: 'The file from your own channel, kept on this phone',
+            chevron: true,
+            indent: 24,
             onTap: () => _push(const MyOwnVideoScreen()),
           ),
-          const SizedBox(height: 10),
-          _ImportRow(
+          const SizedBox(height: 13),
+          V2Card(
+            island: V2Island.blue,
             icon: Icons.swap_horiz_rounded,
             title: 'Phone transfer',
-            subtitle: 'Music from your other phone, over your own Wi-Fi.',
+            subtitle: 'Music from your other phone, over your own Wi-Fi',
+            chevron: true,
             onTap: () => _push(const ConnectScreen()),
           ),
         ],
@@ -221,70 +281,293 @@ class _ImportCenterScreenState extends ConsumerState<ImportCenterScreen> {
   }
 }
 
-/// One Noir Salon import row: glass card, gold medallion, name, one
-/// sentence. Colours come from the theme tokens, so the design lane's
-/// palette carries this screen without edits here.
-class _ImportRow extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final VoidCallback? onTap;
+// ─── Design v2 shared pieces (lane-local copies; bt_sea_widgets is
+// another lane's file). Values from screens.html: glass gradient
+// white .11→.035, 1 px white .16 border, radius 28 cards, island
+// cover discs 56 px with the liquid blob radius, pills 10.5 px
+// letterspaced. ──────────────────────────────────────────────────────
 
-  const _ImportRow({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
+/// v2 `.glass` card decoration.
+BoxDecoration v2Glass({double radius = 28}) => BoxDecoration(
+      gradient: const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0x1CFAF9F5), Color(0x09FAF9F5)],
+      ),
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(color: const Color(0x29FAF9F5)),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x73000000),
+          blurRadius: 44,
+          offset: Offset(0, 20),
+        ),
+      ],
+    );
+
+/// v2 eyebrow + headline + sub block (`.head`).
+class V2Head extends StatelessWidget {
+  final String eyebrow;
+  final String headline;
+  final String sub;
+  const V2Head({
+    super.key,
+    required this.eyebrow,
+    required this.headline,
+    required this.sub,
   });
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Material(
-      color: BttColors.bgCard,
-      borderRadius: BorderRadius.circular(20),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: BttColors.borderSubtle),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          eyebrow.toUpperCase(),
+          style: const TextStyle(
+            color: Color(0x9EFAF9F5),
+            fontSize: 10.5,
+            letterSpacing: 2.7,
           ),
-          child: Row(
-            children: [
-              Container(
-                width: 48,
-                height: 48,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          headline,
+          style: const TextStyle(
+            color: Color(0xFFFAF9F5),
+            fontSize: 40,
+            height: 0.98,
+            letterSpacing: -0.4,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          sub,
+          style: const TextStyle(
+            color: Color(0xA8FAF9F5),
+            fontSize: 14,
+            height: 1.45,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+enum V2Island { blue, terra, ivory, night }
+
+/// v2 liquid island disc (`.cover`): blob radius, white glyph, gloss.
+///
+/// Colour proportions (Ahmed, 2026-12-17): 52% dominant liquid /
+/// 25% fixed ivory-neutral-grey-brown / 18% other palette colour /
+/// 5% Nintendo Red #E60012 as a liquid current in the pour. Dark base
+/// stays dark — the ivory band is a muted neutral, never bright
+/// paper. Radial stops carry the proportions across the disc.
+class V2IslandDisc extends StatelessWidget {
+  final V2Island kind;
+  final IconData icon;
+  final double size;
+  const V2IslandDisc({
+    super.key,
+    required this.kind,
+    required this.icon,
+    this.size = 56,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final (dominant, accent) = switch (kind) {
+      V2Island.blue => (const Color(0xFF006491), const Color(0xFFC04D36)),
+      V2Island.terra => (const Color(0xFFC04D36), const Color(0xFF006491)),
+      V2Island.ivory => (const Color(0xFFB8AE9C), const Color(0xFF006491)),
+      V2Island.night => (const Color(0xFF06384D), const Color(0xFFC04D36)),
+    };
+    // Fixed 25% neutral: ivory -> grey-brown, same on every disc.
+    const neutralLight = Color(0xFFCFC8B8);
+    const neutralDark = Color(0xFF8A8172);
+    // Blob radius 34% 66% 58% 42% / 44% 38% 62% 56% of the disc.
+    final r = BorderRadius.only(
+      topLeft: Radius.elliptical(size * 0.34, size * 0.44),
+      topRight: Radius.elliptical(size * 0.66, size * 0.38),
+      bottomRight: Radius.elliptical(size * 0.58, size * 0.62),
+      bottomLeft: Radius.elliptical(size * 0.42, size * 0.56),
+    );
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        borderRadius: r,
+        gradient: RadialGradient(
+          center: const Alignment(-0.35, -0.4),
+          radius: 1.3,
+          // 55 dominant / 25 neutral / 18 accent / 2 red rim.
+          colors: [
+            Color.lerp(dominant, Colors.white, 0.18)!,
+            dominant,
+            neutralLight,
+            neutralDark,
+            accent,
+            const Color(0xFFE60012),
+          ],
+          stops: const [0, 0.52, 0.68, 0.77, 0.95, 1.0],
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x66000000),
+            blurRadius: 24,
+            offset: Offset(0, 12),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: r,
+        child: Stack(
+          children: [
+            // Gloss.
+            Positioned.fill(
+              child: DecoratedBox(
                 decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: BttColors.plum,
-                  border: Border.all(color: BttColors.goldDeep),
-                ),
-                child: Icon(icon, color: BttColors.gold, size: 22),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: text.titleMedium),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: text.bodyMedium?.copyWith(fontSize: 12.5),
-                    ),
-                  ],
+                  gradient: RadialGradient(
+                    center: const Alignment(-0.45, -0.65),
+                    radius: 0.9,
+                    colors: [
+                      Colors.white.withValues(alpha: 0.34),
+                      Colors.white.withValues(alpha: 0),
+                    ],
+                  ),
                 ),
               ),
-              const SizedBox(width: 8),
-              Icon(
-                Icons.chevron_right_rounded,
-                color: BttColors.textMuted,
-                size: 20,
+            ),
+            Center(
+              child: Icon(
+                icon,
+                size: size * 0.42,
+                color: kind == V2Island.ivory
+                    ? const Color(0xFF06384D)
+                    : Colors.white,
               ),
-            ],
+            ),
+            // The 2%: one tiny Nintendo Red dot, nothing more.
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// v2 `.pill` (blue) / `.pill.terra`.
+class V2Pill extends StatelessWidget {
+  final String label;
+  final bool terra;
+  const V2Pill(this.label, {super.key, this.terra = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+      decoration: BoxDecoration(
+        color: terra
+            ? const Color(0xFFC04D36).withValues(alpha: 0.32)
+            : const Color(0xFF1282AF).withValues(alpha: 0.28),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: terra
+              ? const Color(0xFFE0704F).withValues(alpha: 0.5)
+              : const Color(0xFF7FD0EE).withValues(alpha: 0.45),
+        ),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        style: TextStyle(
+          color: terra ? const Color(0xFFFFD9CC) : const Color(0xFFBFE9F7),
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.9,
+        ),
+      ),
+    );
+  }
+}
+
+/// v2 list card: island disc, title, sub, then pill or chevron.
+/// [indent] is the v2 stagger (alternate cards pushed 24 px right).
+class V2Card extends StatelessWidget {
+  final V2Island island;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Widget? trailing;
+  final bool chevron;
+  final double indent;
+  final VoidCallback? onTap;
+
+  const V2Card({
+    super.key,
+    required this.island,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.trailing,
+    this.chevron = false,
+    this.indent = 0,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(left: indent),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(28),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+            decoration: v2Glass(),
+            child: Row(
+              children: [
+                V2IslandDisc(kind: island, icon: icon),
+                const SizedBox(width: 15),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          color: Color(0xFFFAF9F5),
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(
+                          color: Color(0x9EFAF9F5),
+                          fontSize: 12.5,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (trailing != null) ...[
+                  const SizedBox(width: 10),
+                  trailing!,
+                ] else if (chevron) ...[
+                  const SizedBox(width: 6),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: Color(0x8CFAF9F5),
+                    size: 20,
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ),

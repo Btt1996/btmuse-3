@@ -1,0 +1,1 @@
+{"baseUrl":"https://archive.example.com","provider":{"btmusProvider":1,"id":"archive","name":"Archive","mode":"search","search":{"path":"/search?q={query}&page={page}"},"auth":{"type":"none"},"hosts":["archive.example.com"]}}

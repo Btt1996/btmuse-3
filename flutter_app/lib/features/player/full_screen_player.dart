@@ -10,14 +10,14 @@ import 'package:btmu/app/btt_page_route.dart';
 import 'package:btmu/app/providers/app_providers.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
 import 'package:btmu/app/widgets/btt_artwork.dart';
-import 'package:btmu/app/widgets/noir_salon.dart';
+import 'package:btmu/app/widgets/bt_sea_widgets.dart';
 import 'package:btmu/core/services/btt_audio_handler.dart';
 import 'package:btmu/data/models/track.dart';
 import 'package:btmu/features/audio_settings/audio_settings_screen.dart';
 import 'package:btmu/features/lyrics/lyrics_service.dart';
 import 'package:btmu/features/lyrics/lyrics_view.dart';
-import 'package:btmu/features/player/sharbon_cursor.dart';
 import 'package:btmu/features/player/up_next_sheet.dart';
+import 'package:btmu/features/scan_data/scan_data_sheet.dart';
 import 'package:btmu/features/smart_remix/smart_remix_screen.dart';
 
 enum _PlayerTab { player, lyrics }
@@ -30,7 +30,7 @@ class FullScreenPlayer extends ConsumerStatefulWidget {
 }
 
 class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   _PlayerTab _tab = _PlayerTab.player;
 
   // Created once per player lifetime; no provider registration exists for
@@ -87,6 +87,24 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
     _artworkAnimations =
         Listenable.merge([_entranceController, _dragController]);
     _entranceController.forward();
+  }
+
+  bool _spritesPrecached = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_spritesPrecached) return;
+    _spritesPrecached = true;
+    // Sharbon's sprites, decoded before they are first needed so the
+    // rest/sleep swap and the walk cycle never pop in late.
+    for (final asset in [
+      'assets/sharbon/cat-rest.png',
+      'assets/sharbon/cat-sleep.png',
+      for (var i = 1; i <= 12; i++) 'assets/sharbon/cat-walk-$i.png',
+    ]) {
+      precacheImage(AssetImage(asset), context);
+    }
   }
 
   @override
@@ -174,9 +192,9 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
     );
   }
 
-  /// Hero flight shuttle: renders the artwork without any of the sheet's
-  /// clipping, and morphs the corner radius 10 (mini) ↔ 26 (fullscreen)
-  /// along the flight so the morph reads as one continuous shape change.
+  /// Hero flight shuttle: the island flies unclipped, so the blob
+  /// outline itself grows from the mini-player thumb to the player
+  /// cover with no rectangular mask cutting its corners.
   static Widget _artworkFlightShuttle(
     BuildContext flightContext,
     Animation<double> animation,
@@ -185,21 +203,7 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
     BuildContext toHeroContext,
   ) {
     final hero = toHeroContext.widget as Hero;
-    final radius = Tween<double>(
-      begin: flightDirection == HeroFlightDirection.push ? 10.0 : 26.0,
-      end: flightDirection == HeroFlightDirection.push ? 26.0 : 10.0,
-    ).animate(animation);
-    return AnimatedBuilder(
-      animation: radius,
-      builder: (context, child) => Material(
-        type: MaterialType.transparency,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(radius.value),
-          child: child,
-        ),
-      ),
-      child: hero.child,
-    );
+    return Material(type: MaterialType.transparency, child: hero.child);
   }
 
   @override
@@ -286,9 +290,10 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
               final currentMs =
                   position.inMilliseconds.toDouble().clamp(0.0, maxMs);
 
-              // Noir Salon (3.2, mockup 03): the artwork's own colours
-              // blurred into the room behind it, gold frame, serif title,
-              // Sharbon on the gold line, machined gold disc, queue card.
+              // Design v2 (03/04): the song's liquids in the sea
+              // behind a huge island cover, big btsansfont title,
+              // scan pill, blue-to-terracotta stream with Sharbon
+              // walking it, ivory disc between glass prev/next.
               return Stack(
                 fit: StackFit.expand,
                 children: [
@@ -309,14 +314,15 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                                 width: 44,
                                 height: 5,
                                 decoration: BoxDecoration(
-                                  color: BttColors.gold.withValues(alpha: 0.4),
+                                  color: BttColors.textPrimary
+                                      .withValues(alpha: 0.35),
                                   borderRadius: BorderRadius.circular(3),
                                 ),
                               ),
                               const SizedBox(height: 10),
                               Row(
                                 children: [
-                                  NoirIconButton(
+                                  BtIconButton(
                                     icon: Icons.keyboard_arrow_down_rounded,
                                     tooltip: 'Close player',
                                     onPressed: () =>
@@ -326,7 +332,7 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                                     child: Column(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        const NoirEyebrow('Now playing'),
+                                        const BtEyebrow('Now playing'),
                                         if (handler.queueSourceLabel != null &&
                                             handler
                                                 .queueSourceLabel!.isNotEmpty)
@@ -399,31 +405,25 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                             child: _buildDismissDetector(
                               child: Column(
                                 children: [
-                                  const Spacer(),
-                                  _buildArtwork(track),
-                                  const Spacer(),
-                                  _buildTitle(context, track),
-                                  const SizedBox(height: 8),
+                                  Expanded(
+                                    child: Center(
+                                        child: _buildArtwork(track, playing)),
+                                  ),
+                                  _buildTitle(context, track, playing),
+                                  const SizedBox(height: 10),
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: _buildScanPill(context, track),
+                                  ),
+                                  const SizedBox(height: 4),
                                   _buildSeekSection(context, handler, position,
                                       maxMs, currentMs, playing),
-                                  const SizedBox(height: 6),
+                                  const SizedBox(height: 4),
                                   _buildTransportRow(handler, playing),
-                                  const SizedBox(height: 12),
-                                  _buildQueueCard(context, handler, state),
                                   const SizedBox(height: 10),
-                                  _buildSalonButtons(context, handler),
+                                  _buildQueueCard(context, handler, state),
                                   const SizedBox(height: 8),
-                                  Text(
-                                    'BTMUS BY TABOUBI AHMED',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodyMedium
-                                        ?.copyWith(
-                                          fontSize: 8,
-                                          letterSpacing: 2.6,
-                                          color: BttColors.textMuted,
-                                        ),
-                                  ),
+                                  _buildSalonButtons(context, handler),
                                 ],
                               ),
                             ),
@@ -470,11 +470,22 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
     );
   }
 
-  /// Artwork with the entrance (scale 0.92 → 1.0 + fade, 350 ms,
-  /// easeOutCubic) and the drag feedback (scale → 0.94, restrained tilt and
-  /// parallax lag) composed on one easing family so open, drag and dismiss
-  /// feel like a single continuous motion.
-  Widget _buildArtwork(Track track) {
+  /// The huge liquid island (v2 03/04), centred, with the entrance
+  /// (scale 0.92 → 1.0 + fade, 350 ms, easeOutCubic) and the drag
+  /// feedback (scale → 0.94, restrained tilt and parallax lag)
+  /// composed on one easing family so open, drag and dismiss feel
+  /// like a single continuous motion. Playing, Sharbon rests at the
+  /// island's lower-right edge; paused, he sleeps small on an ivory
+  /// moon overlapping that edge — never a giant disc.
+  Widget _buildArtwork(Track track, bool playing) {
+    // As huge as the sheet honestly allows: the fixed rows under
+    // the island (title, scan pill, stream, transport, queue,
+    // salon buttons) take ~478 px, and the island may bleed ~56 px
+    // into the gaps around its slot, never over the title/header.
+    final slot = _sheetHeightOf(context) - 478;
+    final size = math
+        .min(MediaQuery.of(context).size.width * 0.82, slot + 56)
+        .clamp(168.0, 330.0);
     return AnimatedBuilder(
       animation: _artworkAnimations,
       builder: (context, child) {
@@ -490,7 +501,7 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
           child: Transform.scale(
             scale: entranceScale * dragScale,
             child: Transform.translate(
-              // Parallax lag: the artwork trails the sheet by 6% of the
+              // Parallax lag: the island trails the sheet by 6% of the
               // drag, so it feels weighted rather than glued on.
               offset: Offset(0, -dragOffset * 0.06),
               child: Transform.rotate(
@@ -502,97 +513,343 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
           ),
         );
       },
-      child: Container(
-        // The gold frame: machined gradient, deep coloured shadow.
-        padding: const EdgeInsets.all(6),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              BttColors.gold.withValues(alpha: 0.75),
-              BttColors.goldDeep.withValues(alpha: 0.45),
-              BttColors.plum,
-              BttColors.goldDeep.withValues(alpha: 0.6),
-            ],
-          ),
-          borderRadius: BorderRadius.circular(32),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x6607030E),
-              blurRadius: 44,
-              offset: Offset(0, 22),
+      child: SizedBox(
+        width: size * 1.10,
+        height: size * 0.94,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Hero(
+              tag: 'artwork-${track.id}',
+              flightShuttleBuilder: _artworkFlightShuttle,
+              child: Transform.scale(
+                scaleX: 1.10,
+                scaleY: 0.94,
+                child: BttArtwork(
+                  artworkPath: track.artworkPath,
+                  artworkUrl: track.artworkUrl,
+                  seed: track.id,
+                  size: size,
+                  shadow: true,
+                ),
+              ),
+            ),
+            Positioned(
+              right: -size * 0.07,
+              bottom: -size * 0.05,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 350),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: ScaleTransition(
+                    scale:
+                        Tween<double>(begin: 0.92, end: 1).animate(animation),
+                    child: child,
+                  ),
+                ),
+                child: playing
+                    ? _sharbonSprite('assets/sharbon/cat-rest.png', size * 0.40,
+                        key: const ValueKey('rest'))
+                    : _sleepingMoon(size, key: const ValueKey('sleep')),
+              ),
             ),
           ],
         ),
-        child: Hero(
-          tag: 'artwork-${track.id}',
-          flightShuttleBuilder: _artworkFlightShuttle,
-          child: BttArtwork(
-            artworkPath: track.artworkPath,
-            artworkUrl: track.artworkUrl,
-            seed: track.id,
-            // As large as the sheet honestly allows beside the queue card.
-            size: math
-                .min(MediaQuery.of(context).size.width * 0.78,
-                    _sheetHeightOf(context) * 0.335)
-                .clamp(170.0, 340.0),
-            radius: 26,
+      ),
+    );
+  }
+
+  /// A Sharbon sprite from the v2 asset set. If the asset ever fails
+  /// to load the island simply stands alone — no broken-image box.
+  Widget _sharbonSprite(String asset, double width,
+      {Key? key, bool glow = false}) {
+    final sprite = Image.asset(
+      asset,
+      width: width,
+      fit: BoxFit.contain,
+      gaplessPlayback: true,
+      errorBuilder: (_, __, ___) => SizedBox(width: width),
+    );
+    if (!glow) return KeyedSubtree(key: key, child: sprite);
+    // A breath of sea-light behind the black cat, so his silhouette
+    // reads against the dark room the way it does in v2.
+    return KeyedSubtree(
+      key: key,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Container(
+            width: width * 1.05,
+            height: width * 0.72,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(
+                colors: [
+                  const Color(0xFF57B6D9).withValues(alpha: 0.30),
+                  const Color(0xFF57B6D9).withValues(alpha: 0),
+                ],
+              ),
+            ),
+          ),
+          sprite,
+        ],
+      ),
+    );
+  }
+
+  /// Paused (v2 04): an ivory moon at the island's edge with Sharbon
+  /// asleep across it, small against the cover.
+  Widget _sleepingMoon(double islandSize, {Key? key}) {
+    final moon = islandSize * 0.27;
+    return SizedBox(
+      key: key,
+      width: islandSize * 0.38,
+      height: moon * 1.06,
+      child: Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.center,
+        children: [
+          Container(
+            width: moon,
+            height: moon,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: const RadialGradient(
+                center: Alignment(-0.35, -0.4),
+                radius: 1.05,
+                colors: [
+                  Color(0xFFFFFDF6),
+                  Color(0xFFE5E1D6),
+                  Color(0xFFB9B2A2),
+                ],
+                stops: [0, 0.62, 1],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFFFAF9F5).withValues(alpha: 0.35),
+                  blurRadius: 34,
+                  spreadRadius: 2,
+                ),
+              ],
+            ),
+          ),
+          Positioned(
+            bottom: moon * 0.16,
+            child: _sharbonSprite(
+                'assets/sharbon/cat-sleep.png', islandSize * 0.44),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Big btsansfont title on the left, artist muted under it
+  /// (v2: "Terracotta Sky / Desert Lines · Liquid Sessions"), the
+  /// heart kept as a glass circle on the right. Paused, the sub-line
+  /// says so the v2 way: "… · Sharbon is sleeping".
+  Widget _buildTitle(BuildContext context, Track track, bool playing) {
+    final theme = Theme.of(context).textTheme;
+    final sub = [
+      track.artist,
+      if (track.album.isNotEmpty && track.album != 'Single') track.album,
+      if (!playing) 'Sharbon is sleeping',
+    ].join('  ·  ');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Text(
+                track.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.displayMedium?.copyWith(
+                  fontFamily: 'btsansfont',
+                  fontSize: 34,
+                  fontWeight: FontWeight.w700,
+                  height: 1.05,
+                  color: BttColors.textPrimary,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            BtIconButton(
+              icon: track.isFavorite
+                  ? Icons.favorite_rounded
+                  : Icons.favorite_border_rounded,
+              tooltip: track.isFavorite ? 'Remove favourite' : 'Favourite',
+              onPressed: () async {
+                await ref
+                    .read(libraryRepositoryProvider)
+                    .toggleFavorite(track.id, !track.isFavorite);
+                ref.invalidate(libraryTracksProvider);
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 5),
+        // Full width, so "… · Sharbon is sleeping" never truncates
+        // against the heart.
+        Text(
+          sub,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.bodyMedium?.copyWith(
+            fontSize: 14,
+            color: BttColors.textPrimary.withValues(alpha: 0.82),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The v2 glass pill, right-aligned above the stream. It opens the
+  /// song's real data — read from the track on this phone, nothing
+  /// invented and nothing sent anywhere.
+  Widget _buildScanPill(BuildContext context, Track track) {
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: () => showScanDataSheet(context, ref, track),
+        onLongPress: () => _showSongData(context, track),
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                BttColors.textPrimary.withValues(alpha: 0.11),
+                BttColors.textPrimary.withValues(alpha: 0.035),
+              ],
+            ),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+                color: BttColors.textPrimary.withValues(alpha: 0.16)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.gps_fixed_rounded,
+                  size: 14, color: BttColors.textPrimary),
+              const SizedBox(width: 7),
+              Text(
+                'Scan data of song',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.4,
+                      color: BttColors.textPrimary,
+                    ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
 
-  /// Artist engraved, serif title, the heart in its glass circle.
-  Widget _buildTitle(BuildContext context, Track track) {
-    final theme = Theme.of(context).textTheme;
-    final sub = [
-      if (track.album.isNotEmpty && track.album != 'Single') track.album,
-      if (track.format.isNotEmpty) track.format.toUpperCase(),
-    ].join('  ·  ');
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              NoirEyebrow(track.artist),
-              const SizedBox(height: 5),
-              Text(
-                track.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.displayMedium?.copyWith(fontSize: 32),
-              ),
-              if (sub.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(
-                  sub,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.bodyMedium?.copyWith(fontSize: 12.5),
+  void _showSongData(BuildContext context, Track track) {
+    final rows = <(String, String)>[
+      ('Title', track.title),
+      ('Artist', track.artist),
+      if (track.album.isNotEmpty) ('Album', track.album),
+      if (track.genre != null && track.genre!.isNotEmpty)
+        ('Genre', track.genre!),
+      if (track.format.isNotEmpty) ('Format', track.format.toUpperCase()),
+      if (track.durationSeconds > 0)
+        ('Duration', _fmt(Duration(seconds: track.durationSeconds))),
+      if (track.fileSizeBytes > 0)
+        (
+          'File size',
+          '${(track.fileSizeBytes / (1024 * 1024)).toStringAsFixed(1)} MB'
+        ),
+      if (track.bpm != null)
+        (
+          'Tempo',
+          '${track.bpm!.round()} BPM'
+              '${track.isAnalysisEstimated ? ' (estimated)' : ''}'
+        ),
+      if (track.energyScore != null)
+        (
+          'Energy',
+          '${(track.energyScore! * 100).round()}%'
+              '${track.isAnalysisEstimated ? ' (estimated)' : ''}'
+        ),
+      ('Plays', '${track.playCount}'),
+      if (track.sourceProvider.isNotEmpty) ('Source', track.sourceProvider),
+    ];
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => Container(
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+        decoration: btGlassDecoration(radius: 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Song data',
+              style: Theme.of(sheetContext).textTheme.titleLarge?.copyWith(
+                    fontFamily: 'btsansfont',
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              'Read from this song on your phone.',
+              style: Theme.of(sheetContext).textTheme.bodyMedium?.copyWith(
+                    fontSize: 12.5,
+                    color: BttColors.textPrimary.withValues(alpha: 0.82),
+                  ),
+            ),
+            const SizedBox(height: 14),
+            for (final (label, value) in rows)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 92,
+                      child: Text(
+                        label,
+                        style: Theme.of(sheetContext)
+                            .textTheme
+                            .bodyMedium
+                            ?.copyWith(
+                              fontSize: 12.5,
+                              color:
+                                  BttColors.textPrimary.withValues(alpha: 0.55),
+                            ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Text(
+                        value,
+                        style: Theme.of(sheetContext)
+                            .textTheme
+                            .bodyMedium
+                            ?.copyWith(
+                              fontSize: 13.5,
+                              color: BttColors.textPrimary,
+                            ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ],
-          ),
+              ),
+          ],
         ),
-        const SizedBox(width: 12),
-        NoirIconButton(
-          icon: track.isFavorite
-              ? Icons.favorite_rounded
-              : Icons.favorite_border_rounded,
-          tooltip: track.isFavorite ? 'Remove favourite' : 'Favourite',
-          onPressed: () async {
-            await ref
-                .read(libraryRepositoryProvider)
-                .toggleFavorite(track.id, !track.isFavorite);
-            ref.invalidate(libraryTracksProvider);
-          },
-        ),
-      ],
+      ),
     );
   }
 
@@ -622,28 +879,27 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
             onTap: () => showUpNextSheet(context),
             borderRadius: BorderRadius.circular(20),
             child: Container(
-              decoration: noirGlassDecoration(radius: 20),
+              decoration: btGlassDecoration(radius: 20),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
               child: Row(
                 children: [
-                  Icon(Icons.queue_music_rounded,
-                      color: BttColors.gold, size: 20),
+                  const Icon(Icons.queue_music_rounded,
+                      color: Color(0xFF57B6D9), size: 20),
                   const SizedBox(width: 13),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        NoirEyebrow(
-                            next != null ? 'Next in queue' : 'In queue'),
+                        BtEyebrow(next != null ? 'Next in queue' : 'In queue'),
                         const SizedBox(height: 3),
                         Text(
                           next != null
                               ? [
                                   next.title,
-                                  if (noirDuration(next.durationSeconds)
+                                  if (seaDuration(next.durationSeconds)
                                       .isNotEmpty)
-                                    noirDuration(next.durationSeconds),
+                                    seaDuration(next.durationSeconds),
                                 ].join('  ·  ')
                               : '${queue.length} tracks${handler.isShuffleEnabled ? '  ·  shuffle' : ''}',
                           maxLines: 1,
@@ -664,7 +920,7 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
     );
   }
 
-  /// Lyrics / Equaliser / Queue, as in the mockup. Equaliser is the audio
+  /// Lyrics / Equaliser / Queue, kept under the transport. Equaliser is the audio
   /// settings screen (EQ, boost and limiter); Boost also sits in the
   /// header menu with its live percentage.
   Widget _buildSalonButtons(BuildContext context, BttAudioHandler handler) {
@@ -677,11 +933,11 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
             borderRadius: BorderRadius.circular(18),
             child: Container(
               height: 47,
-              decoration: noirGlassDecoration(radius: 18, shadow: false),
+              decoration: btGlassDecoration(radius: 18, shadow: false),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(icon, color: BttColors.gold, size: 17),
+                  Icon(icon, color: const Color(0xFFE0704F), size: 17),
                   const SizedBox(width: 7),
                   Flexible(
                     child: Text(
@@ -731,94 +987,118 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
     double currentMs,
     bool playing,
   ) {
-    // SliderThemeData has no gradient-track slot, so the gradient fill is
-    // painted under a transparent-track Slider: the fill spans exactly the
-    // thumb-travel range (inset by the 10 px thumb radius on each side).
-    // Seek behavior is unchanged — the Slider still owns the gesture.
-    // The thumb is Sharbon (v3.0.5, item 14); when nothing is playing he
-    // paces along the track above the slider instead.
+    // The v2 stream: a blue-to-terracotta fill with a soft glow,
+    // Sharbon walking along it while the song plays. SliderThemeData
+    // has no gradient-track slot, so the fill is painted under a
+    // transparent-track Slider spanning exactly the thumb-travel
+    // range; the Slider still owns the seek gesture, and its thumb
+    // is a small ivory droplet under Sharbon's feet.
     final progress = maxMs > 0 ? (currentMs / maxMs).clamp(0.0, 1.0) : 0.0;
     return Column(
       children: [
-        if (!playing) const SharbonIdleAnimation(),
         LayoutBuilder(
           builder: (context, constraints) {
             const thumbRadius = 10.0;
             final trackWidth = (constraints.maxWidth - thumbRadius * 2)
                 .clamp(0.0, double.infinity);
-            return Stack(
-              alignment: Alignment.center,
-              children: [
-                Container(
-                  margin: const EdgeInsets.symmetric(horizontal: thumbRadius),
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: BttColors.borderStrong,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Container(
-                    margin: const EdgeInsets.only(left: thumbRadius),
-                    width: trackWidth * progress,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(colors: [
-                        BttColors.goldDeep,
-                        BttColors.goldBright,
-                        BttColors.gold,
-                      ]),
-                      borderRadius: BorderRadius.circular(2),
+            final catX = (thumbRadius + trackWidth * progress - 23).clamp(
+                0.0, (constraints.maxWidth - 46).clamp(0.0, double.infinity));
+            return SizedBox(
+              height: 52,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned(
+                    left: thumbRadius,
+                    right: thumbRadius,
+                    bottom: 13,
+                    child: Container(
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: BttColors.textPrimary.withValues(alpha: 0.17),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
                     ),
                   ),
-                ),
-                SliderTheme(
-                  data: SliderTheme.of(context).copyWith(
-                    activeTrackColor: Colors.transparent,
-                    inactiveTrackColor: Colors.transparent,
-                    thumbShape: const SharbonThumbShape(),
-                    overlayShape: SliderComponentShape.noOverlay,
+                  Positioned(
+                    left: thumbRadius,
+                    bottom: 13,
+                    child: Container(
+                      width: trackWidth * progress,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [
+                            Color(0xFF1282AF),
+                            Color(0xFF57B6D9),
+                            Color(0xFFE0704F),
+                          ],
+                          stops: [0, 0.45, 1],
+                        ),
+                        borderRadius: BorderRadius.circular(3),
+                        boxShadow: [
+                          BoxShadow(
+                            color:
+                                const Color(0xFF57B6D9).withValues(alpha: 0.55),
+                            blurRadius: 14,
+                          ),
+                          BoxShadow(
+                            color:
+                                const Color(0xFFE0704F).withValues(alpha: 0.35),
+                            blurRadius: 22,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  child: Slider(
-                    value: currentMs,
-                    min: 0.0,
-                    max: maxMs,
-                    onChanged: (v) =>
-                        handler.seek(Duration(milliseconds: v.round())),
+                  if (playing)
+                    Positioned(
+                      left: catX,
+                      bottom: 15,
+                      child: const _WalkingSharbon(width: 54),
+                    ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        activeTrackColor: Colors.transparent,
+                        inactiveTrackColor: Colors.transparent,
+                        thumbShape: const _StreamDropletThumb(),
+                        overlayShape: SliderComponentShape.noOverlay,
+                      ),
+                      child: Slider(
+                        value: currentMs,
+                        min: 0.0,
+                        max: maxMs,
+                        onChanged: (v) =>
+                            handler.seek(Duration(milliseconds: v.round())),
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             );
           },
         ),
+        const SizedBox(height: 2),
         Row(
           children: [
             Text(
               _fmt(position),
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: BttColors.gold,
-                fontSize: 11.5,
+                fontSize: 12,
+                color: BttColors.textPrimary.withValues(alpha: 0.66),
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
-            Expanded(
-              child: Text(
-                playing ? 'SHARBON IS LISTENING' : '',
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      fontSize: 8.5,
-                      letterSpacing: 2.4,
-                      color: BttColors.textMuted,
-                    ),
-              ),
-            ),
+            const Spacer(),
             Text(
-              '-${_fmt(Duration(milliseconds: (maxMs - currentMs).round().clamp(0, 36000000)))}',
+              _fmt(Duration(milliseconds: maxMs.round())),
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                fontSize: 11.5,
+                fontSize: 12,
+                color: BttColors.textPrimary.withValues(alpha: 0.66),
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
@@ -828,32 +1108,39 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
     );
   }
 
+  /// Glass prev/next, the big ivory play/pause disc between them
+  /// (v2 03/04), shuffle and repeat kept as quiet glass circles at
+  /// the ends so no control is lost to the redesign.
   Widget _buildTransportRow(BttAudioHandler handler, bool playing) {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        IconButton(
-          icon: Icon(
-            Icons.shuffle_rounded,
-            color:
-                handler.isShuffleEnabled ? BttColors.gold : BttColors.textMuted,
-          ),
-          onPressed: () => handler.setShuffleMode(
+        _GlassTransportButton(
+          size: 44,
+          icon: Icons.shuffle_rounded,
+          iconSize: 19,
+          tooltip: 'Shuffle',
+          active: handler.isShuffleEnabled,
+          onTap: () => handler.setShuffleMode(
             handler.isShuffleEnabled
                 ? AudioServiceShuffleMode.none
                 : AudioServiceShuffleMode.all,
           ),
         ),
-        IconButton(
-          icon: const Icon(Icons.skip_previous_rounded, size: 38),
-          onPressed: () {
+        const SizedBox(width: 10),
+        _GlassTransportButton(
+          size: 54,
+          icon: Icons.skip_previous_rounded,
+          iconSize: 26,
+          tooltip: 'Previous',
+          onTap: () {
             HapticFeedback.lightImpact();
             handler.skipToPrevious();
           },
         ),
-        // The machined gold disc (mockup 03).
-        GoldDisc(
-          size: 76,
+        const SizedBox(width: 18),
+        BtDisc(
+          size: 82,
           icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
           tooltip: playing ? 'Pause' : 'Play',
           onTap: () {
@@ -865,23 +1152,27 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
             }
           },
         ),
-        IconButton(
-          icon: const Icon(Icons.skip_next_rounded, size: 38),
-          onPressed: () {
+        const SizedBox(width: 18),
+        _GlassTransportButton(
+          size: 54,
+          icon: Icons.skip_next_rounded,
+          iconSize: 26,
+          tooltip: 'Next',
+          onTap: () {
             HapticFeedback.lightImpact();
             handler.skipToNext();
           },
         ),
-        IconButton(
-          icon: Icon(
-            handler.repeatMode == AudioServiceRepeatMode.one
-                ? Icons.repeat_one_rounded
-                : Icons.repeat_rounded,
-            color: handler.repeatMode == AudioServiceRepeatMode.none
-                ? BttColors.textMuted
-                : BttColors.gold,
-          ),
-          onPressed: () {
+        const SizedBox(width: 10),
+        _GlassTransportButton(
+          size: 44,
+          icon: handler.repeatMode == AudioServiceRepeatMode.one
+              ? Icons.repeat_one_rounded
+              : Icons.repeat_rounded,
+          iconSize: 19,
+          tooltip: 'Repeat',
+          active: handler.repeatMode != AudioServiceRepeatMode.none,
+          onTap: () {
             final next = switch (handler.repeatMode) {
               AudioServiceRepeatMode.none => AudioServiceRepeatMode.all,
               AudioServiceRepeatMode.all => AudioServiceRepeatMode.one,
@@ -898,5 +1189,176 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
     final m = d.inMinutes;
     final s = (d.inSeconds % 60).toString().padLeft(2, '0');
     return '$m:$s';
+  }
+}
+
+/// A glass circle transport button (v2 prev/next). [active] tints the
+/// icon terracotta and warms the glass, for shuffle/repeat state.
+class _GlassTransportButton extends StatelessWidget {
+  final double size;
+  final IconData icon;
+  final double iconSize;
+  final String tooltip;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _GlassTransportButton({
+    required this.size,
+    required this.icon,
+    required this.iconSize,
+    required this.tooltip,
+    this.active = false,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          child: Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  BttColors.textPrimary.withValues(alpha: 0.11),
+                  BttColors.textPrimary.withValues(alpha: 0.035),
+                ],
+              ),
+              border: Border.all(
+                color: active
+                    ? const Color(0xFFE0704F).withValues(alpha: 0.65)
+                    : BttColors.textPrimary.withValues(alpha: 0.16),
+              ),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x59000000),
+                  blurRadius: 24,
+                  offset: Offset(0, 12),
+                ),
+              ],
+            ),
+            child: Icon(
+              icon,
+              size: iconSize,
+              color: active ? const Color(0xFFE0704F) : BttColors.textPrimary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The stream's thumb: a small ivory droplet at Sharbon's feet, so
+/// the seek point stays visible under the walking cat.
+class _StreamDropletThumb extends SliderComponentShape {
+  const _StreamDropletThumb();
+
+  @override
+  Size getPreferredSize(bool isEnabled, bool isDiscrete) => const Size(20, 20);
+
+  @override
+  void paint(
+    PaintingContext context,
+    Offset thumbCenter, {
+    required Animation<double> activationAnimation,
+    required Animation<double> enableAnimation,
+    required bool isDiscrete,
+    required TextPainter labelPainter,
+    required RenderBox parentBox,
+    required SliderThemeData sliderTheme,
+    required TextDirection textDirection,
+    required double value,
+    required double textScaleFactor,
+    required Size sizeWithOverflow,
+  }) {
+    final canvas = context.canvas;
+    canvas.drawCircle(
+      thumbCenter,
+      9,
+      Paint()..color = Colors.white.withValues(alpha: 0.14),
+    );
+    canvas.drawCircle(
+      thumbCenter,
+      4.5,
+      Paint()..color = const Color(0xFFFAF9F5),
+    );
+  }
+}
+
+/// Sharbon walking the stream: the twelve v2 walk sprites cycled
+/// while the song plays. One small ticker, repaint-isolated; the
+/// widget only exists in the playing state.
+class _WalkingSharbon extends StatefulWidget {
+  final double width;
+  const _WalkingSharbon({required this.width});
+
+  @override
+  State<_WalkingSharbon> createState() => _WalkingSharbonState();
+}
+
+class _WalkingSharbonState extends State<_WalkingSharbon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 840),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          final frame = (_controller.value * 12).floor() % 12 + 1;
+          return Stack(
+            alignment: Alignment.center,
+            children: [
+              Container(
+                width: widget.width * 1.1,
+                height: widget.width * 0.8,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      const Color(0xFF57B6D9).withValues(alpha: 0.32),
+                      const Color(0xFF57B6D9).withValues(alpha: 0),
+                    ],
+                  ),
+                ),
+              ),
+              Image.asset(
+                'assets/sharbon/cat-walk-$frame.png',
+                width: widget.width,
+                fit: BoxFit.contain,
+                gaplessPlayback: true,
+                errorBuilder: (_, __, ___) => SizedBox(width: widget.width),
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 }

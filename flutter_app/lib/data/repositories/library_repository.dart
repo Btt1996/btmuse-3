@@ -530,6 +530,30 @@ class LibraryRepository {
     );
   }
 
+  /// After Scan data embeds a cover: new file hash/size and artwork
+  /// cache path land in one transaction, so DB never points at a
+  /// half-updated file.
+  Future<void> updateTrackAfterArtworkEmbed({
+    required String trackId,
+    required String sha256,
+    required int fileSizeBytes,
+    required String artworkPath,
+  }) async {
+    final db = await _db.database;
+    await db.transaction((txn) async {
+      await txn.update(
+        'tracks',
+        {
+          'sha256': sha256,
+          'file_size_bytes': fileSizeBytes,
+          'artwork_path': artworkPath,
+        },
+        where: 'id = ?',
+        whereArgs: [trackId],
+      );
+    });
+  }
+
   Future<void> toggleFavorite(String trackId, bool isFavorite) async {
     final db = await _db.database;
     await db.update(

@@ -38,32 +38,9 @@ class LibraryMatcher {
     required String title,
     required String artist,
     String? sha256,
-  }) {
-    if (sha256 != null && sha256.isNotEmpty) {
-      for (final track in libraryTracks) {
-        if (track.sha256.isNotEmpty && track.sha256 == sha256) {
-          return track;
-        }
-      }
-    }
-    if (normalize(title).isEmpty) return null;
-
-    if (normalize(artist).isNotEmpty) {
-      for (final candidateArtist in _artistCandidates(artist)) {
-        final wanted = key(title, candidateArtist);
-        for (final track in libraryTracks) {
-          if (key(track.title, track.artist) == wanted) return track;
-        }
-      }
-      return null;
-    }
-
-    final wantedTitle = normalize(title);
-    final byTitle = libraryTracks
-        .where((t) => normalize(t.title) == wantedTitle)
-        .toList();
-    return byTitle.length == 1 ? byTitle.single : null;
-  }
+  }) =>
+      LibraryMatcherIndex(libraryTracks)
+          .find(title: title, artist: artist, sha256: sha256);
 
   /// The full artist string first, then the primary name before a
   /// comma, ampersand or featuring marker, when that differs.
@@ -77,5 +54,42 @@ class LibraryMatcher {
       full,
       if (primary.isNotEmpty && normalize(primary) != normalize(full)) primary,
     ];
+  }
+}
+
+
+/// Precomputed indexes so matching a large playlist against a large
+/// library is O(entries + library), not O(entries x library) with
+/// regex normalization per pair (Phase 7 hardening).
+class LibraryMatcherIndex {
+  LibraryMatcherIndex(List<Track> tracks) {
+    for (final t in tracks) {
+      if (t.sha256.isNotEmpty) _byHash.putIfAbsent(t.sha256, () => t);
+      _byKey.putIfAbsent(
+          LibraryMatcher.key(t.title, t.artist), () => t);
+      _byTitle
+          .putIfAbsent(LibraryMatcher.normalize(t.title), () => [])
+          .add(t);
+    }
+  }
+  final _byHash = <String, Track>{};
+  final _byKey = <String, Track>{};
+  final _byTitle = <String, List<Track>>{};
+
+  Track? find({required String title, required String artist, String? sha256}) {
+    if (sha256 != null && sha256.isNotEmpty) {
+      final hit = _byHash[sha256];
+      if (hit != null) return hit;
+    }
+    if (LibraryMatcher.normalize(title).isEmpty) return null;
+    if (LibraryMatcher.normalize(artist).isNotEmpty) {
+      for (final candidate in LibraryMatcher._artistCandidates(artist)) {
+        final hit = _byKey[LibraryMatcher.key(title, candidate)];
+        if (hit != null) return hit;
+      }
+      return null;
+    }
+    final byTitle = _byTitle[LibraryMatcher.normalize(title)] ?? const [];
+    return byTitle.length == 1 ? byTitle.single : null;
   }
 }

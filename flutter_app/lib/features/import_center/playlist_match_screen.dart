@@ -75,10 +75,19 @@ class _PlaylistMatchScreenState extends ConsumerState<PlaylistMatchScreen> {
     final picked = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: const ['m3u', 'm3u8', 'csv', 'json', 'txt'],
-      withData: true,
+      withData: false,
     );
     if (picked == null || picked.files.isEmpty) return;
     final file = picked.files.single;
+    // Phase 7: a playlist is text; refuse huge files before reading
+    // them into memory (OOM guard).
+    if (file.size > 4 * 1024 * 1024) {
+      if (mounted) {
+        setState(() => _error =
+            'That file is too large to be a playlist (over 4 MB).');
+      }
+      return;
+    }
     await _run(() async {
       final bytes =
           file.bytes ??
@@ -145,7 +154,7 @@ class _PlaylistMatchScreenState extends ConsumerState<PlaylistMatchScreen> {
           .createPlaylistWithTracks(
             name: name,
             description:
-                'Matched against the library in Btmus 3.2. '
+                'Matched against the library in Btmus 4.0. '
                 '${result.missing.length} song(s) from the list are '
                 'not in the library.',
             trackIds: [for (final t in result.matched) t.id],

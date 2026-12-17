@@ -1,0 +1,1 @@
+{"btmusMod":1,"id":"com.example.archiveprovider","name":"Archive Provider","author":"Example","version":"1.0.0","description":"Adds a search import source.","layer":"A","btmus":{"min":"4.0.0","max":null},"permissions":["providers.add","network","downloads"],"hosts":["archive.example.com"],"modules":[{"type":"provider","file":"provider.json"}],"scripts":[]}

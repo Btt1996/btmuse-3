@@ -1,11 +1,11 @@
-// Btmus 3.2 — the Noir Salon track row: jewel artwork thumb, ivory title,
-// lilac artist line, gold duration, a gold equaliser mark on the playing
-// track. Transparent by design: Home and Library lay rows inside one glass
+// Btmus 4.0 — the track row: a liquid-island thumb (design v2), ivory
+// title, muted artist line, a blue equaliser mark on the playing track.
+// Transparent by design: Home and Library lay rows inside one glass
 // list card with hairlines; Search and Playlists lay them on the ground.
 import 'package:flutter/material.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
 import 'package:btmu/app/widgets/btt_artwork.dart';
-import 'package:btmu/app/widgets/noir_salon.dart';
+import 'package:btmu/app/widgets/bt_sea_widgets.dart';
 import 'package:btmu/data/models/track.dart';
 
 class TrackTile extends StatelessWidget {
@@ -26,7 +26,7 @@ class TrackTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final duration = noirDuration(track.durationSeconds);
+    final duration = seaDuration(track.durationSeconds);
     final subtitle = [
       track.artist,
       if (track.album.isNotEmpty && track.album != 'Single') track.album,
@@ -41,24 +41,13 @@ class TrackTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
           child: Row(
             children: [
-              Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(15),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x4007030E),
-                      blurRadius: 14,
-                      offset: Offset(0, 6),
-                    ),
-                  ],
-                ),
-                child: BttArtwork(
-                  artworkPath: track.artworkPath,
-                  artworkUrl: track.artworkUrl,
-                  seed: track.id,
-                  size: 54,
-                  radius: 15,
-                ),
+              // The song's liquid island, shadow following the blob.
+              BttArtwork(
+                artworkPath: track.artworkPath,
+                artworkUrl: track.artworkUrl,
+                seed: track.id,
+                size: 56,
+                shadow: true,
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -73,7 +62,7 @@ class TrackTile extends StatelessWidget {
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
                             fontSize: 15.5,
                             color: isCurrent
-                                ? BttColors.goldBright
+                                ? const Color(0xFFE0704F)
                                 : BttColors.textPrimary,
                           ),
                     ),
@@ -95,7 +84,7 @@ class TrackTile extends StatelessWidget {
                 Text(
                   duration,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: BttColors.gold.withValues(alpha: 0.85),
+                    color: BttColors.textMuted,
                     fontSize: 11.5,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
@@ -103,9 +92,9 @@ class TrackTile extends StatelessWidget {
               ],
               if (isCurrent) ...[
                 const SizedBox(width: 10),
-                CustomPaint(
-                  size: const Size(18, 16),
-                  painter: _EqualiserMarkPainter(BttColors.gold),
+                const CustomPaint(
+                  size: Size(18, 16),
+                  painter: _EqualiserMarkPainter(Color(0xFF57B6D9)),
                 ),
               ],
               if (onFavoriteToggle != null)
@@ -118,7 +107,7 @@ class TrackTile extends StatelessWidget {
                         ? Icons.favorite_rounded
                         : Icons.favorite_border_rounded,
                     color: track.isFavorite
-                        ? BttColors.accentMagenta
+                        ? const Color(0xFFE0704F)
                         : BttColors.textMuted,
                     size: 19,
                   ),
@@ -144,7 +133,7 @@ class TrackTile extends StatelessWidget {
   }
 }
 
-/// Four still gold bars — "this one is playing", no animation cost in a list.
+/// Four still BT-blue bars — "this one is playing", no animation cost in a list.
 class _EqualiserMarkPainter extends CustomPainter {
   final Color color;
 

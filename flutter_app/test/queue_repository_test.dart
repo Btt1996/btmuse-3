@@ -16,7 +16,7 @@ import 'package:btmu/core/storage/queue_repository.dart';
 void main() {
   group('schema version (Q-1)', () {
     test('schema is v6 (queue tables v4, videos v6)', () {
-      expect(LocalDatabase.schemaVersion, 6);
+      expect(LocalDatabase.schemaVersion, 7);
     });
   });
 

@@ -97,7 +97,7 @@ void main() {
   });
 
   test('schema is v6 (videos table added, everything else kept)', () {
-    expect(LocalDatabase.schemaVersion, 6);
+    expect(LocalDatabase.schemaVersion, 7);
   });
 
   group('import', () {

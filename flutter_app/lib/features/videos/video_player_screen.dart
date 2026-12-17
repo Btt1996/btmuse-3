@@ -196,7 +196,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: BttColors.bgObsidian,
+      backgroundColor: Colors.transparent,
       body: SafeArea(
         child: _errorTitle != null
             ? _buildError(context)

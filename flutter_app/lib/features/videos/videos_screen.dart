@@ -180,7 +180,7 @@ class _VideosScreenBodyState extends ConsumerState<_VideosScreenBody> {
     final videos = videosAsync.valueOrNull;
 
     return Scaffold(
-      backgroundColor: BttColors.bgObsidian,
+      backgroundColor: Colors.transparent,
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(

@@ -1,8 +1,8 @@
 // Btmus 3.2 — the folding lower bar, deterministic (audit Variant A).
 //
-// Ahmed's rule, made exact: scrolling shows the full floating pill
-// (Home / Library / Connect / Import); the pill folds into one gold-ringed
-// circle exactly 500 ms after the LAST scroll update; tapping the circle
+// Ahmed's rule, made exact: scrolling shows the full floating pill;
+// the pill folds into one droplet circle exactly 500 ms after the LAST
+// scroll update; tapping the circle
 // brings the bar back and it stays until the next scroll stops.
 //
 // Why 3.1 felt random, and what is gone: "stopped" was physics settle +
@@ -29,9 +29,12 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
+import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:btmu/app/btt_motion.dart';
-import 'package:btmu/app/theme/btt_theme.dart';
+import 'package:btmu/app/providers/app_providers.dart';
+import 'package:btmu/core/services/btt_audio_handler.dart';
 
 /// Schedules [callback] after [delay] and returns its cancel function.
 /// Injectable so the state machine is testable without real timers.
@@ -213,16 +216,24 @@ class FoldingNavDestination {
   });
 }
 
-/// The bar itself, driven by [expansion] (1 = full pill, 0 = circle).
+/// The bar itself, driven by [expansion] (1 = full pill, 0 = droplet).
 ///
-/// One continuous glass shape: plum gradient, gold-tinted border, the
-/// selected oval lit gold-and-violet with the BT thread under its label.
-/// Folded it is the mockup's circle — gold inner ring, the current tab's
-/// glyph, and (when a track is loaded) a gold playback arc just outside,
-/// so playback is never lost silently; tapping it restores the pill and
-/// the mini-player with its controls. Gradient glass only, no
-/// BackdropFilter: a live blur over a scrolling list is the one cost a
-/// low-end phone should not pay for chrome.
+/// Design v2 (screens.html `.bar` / `.droplet`): a 66 px glass pill —
+/// white .11→.035 gradient, 1 px white .16 border, deep shadow — with
+/// the sea waves painted behind the icons inside the pill, the
+/// destinations split around a centre 44 px terracotta play disc, and
+/// the selected glyph lit white with a blue glow. Folded it is the
+/// 96 px droplet: radial blue glass, three glyphs inside (library /
+/// play / import in v2 order), the playback arc just outside, and a
+/// tap anywhere restores the pill. Sharbon's catch is the overlay's
+/// job, not the bar's. Gradient glass only, no BackdropFilter: a live
+/// blur over a scrolling list is the one cost a low-end phone should
+/// not pay for chrome.
+///
+/// The centre disc is real playback, not decoration: [onPlayTap] /
+/// [isPlaying] when the shell passes them, otherwise the disc reads
+/// `audioHandlerProvider` itself (play/pause toggle, live icon). With
+/// no ProviderScope (widget tests) it degrades to a plain disc.
 class FoldingNavBar extends StatelessWidget {
   final double expansion;
   final int selectedIndex;
@@ -233,6 +244,11 @@ class FoldingNavBar extends StatelessWidget {
   /// 0..1 playback progress, or null when no track is loaded.
   final double? playbackProgress;
 
+  /// Optional shell-wired centre-disc action/state. Null = self-wire
+  /// through `audioHandlerProvider`.
+  final VoidCallback? onPlayTap;
+  final bool? isPlaying;
+
   const FoldingNavBar({
     super.key,
     required this.expansion,
@@ -241,28 +257,31 @@ class FoldingNavBar extends StatelessWidget {
     required this.onSelected,
     required this.onExpandTap,
     this.playbackProgress,
+    this.onPlayTap,
+    this.isPlaying,
   });
 
-  static const double circleSize = 68;
-  static const double pillHeight = 72;
+  static const double circleSize = 96;
+  static const double pillHeight = 66;
 
   @override
   Widget build(BuildContext context) {
     final t = expansion.clamp(0.0, 1.0);
-    // Labels / oval leave first; the circle glyph and ring arrive last.
+    // Labels / disc leave first; the droplet glyphs arrive last.
     final detail = ((t - 0.35) / 0.65).clamp(0.0, 1.0);
     final folded = t < 0.5;
-    final selected = destinations.firstWhere(
-      (d) => d.tabIndex == selectedIndex,
-      orElse: () => destinations.first,
-    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final fullWidth = constraints.maxWidth;
         final width = lerpDouble(circleSize, fullWidth, t)!;
         final height = lerpDouble(circleSize, pillHeight, t)!;
-        return Center(
+        final radius = BorderRadius.circular(
+            lerpDouble(circleSize / 2, pillHeight / 2, t)!);
+        // Expanded pill centres; the folded droplet sits right,
+        // where Sharbon catches it (v2: right 34, bottom 96).
+        return Align(
+          alignment: Alignment(lerpDouble(1, 0, t)!, 0),
           child: RepaintBoundary(
             child: SizedBox(
               width: width,
@@ -273,76 +292,114 @@ class FoldingNavBar extends StatelessWidget {
                   Positioned.fill(
                     child: Container(
                       decoration: BoxDecoration(
+                        // Folded: droplet radial glass. Expanded: the
+                        // v2 linear glass. Cross-faded by lerping the
+                        // gradient stops' colours through alpha.
                         gradient: LinearGradient(
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                           colors: [
-                            Color.lerp(BttColors.plum, BttColors.gold, 0.10)!
-                                .withValues(alpha: 0.96),
-                            BttColors.bgElevated.withValues(alpha: 0.97),
-                            BttColors.bgObsidian.withValues(alpha: 0.98),
+                            Color.lerp(
+                              const Color(0x2E1282AF),
+                              const Color(0x1CFAF9F5),
+                              t,
+                            )!,
+                            Color.lerp(
+                              const Color(0x571282AF),
+                              const Color(0x09FAF9F5),
+                              t,
+                            )!,
+                            Color.lerp(
+                              const Color(0x8C0A0A09),
+                              const Color(0x140A0A09),
+                              t,
+                            )!,
                           ],
-                          stops: const [0, 0.55, 1],
+                          stops: const [0, 0.48, 1],
                         ),
-                        borderRadius: BorderRadius.circular(height / 2),
+                        borderRadius: radius,
                         border: Border.all(
-                          color: BttColors.gold
-                              .withValues(alpha: 0.24 + 0.2 * (1 - t)),
+                          color: Color.lerp(
+                            const Color(0x59FAF9F5),
+                            const Color(0x29FAF9F5),
+                            t,
+                          )!,
                         ),
-                        boxShadow: const [
+                        boxShadow: [
+                          const BoxShadow(
+                            color: Color(0x73000000),
+                            blurRadius: 44,
+                            offset: Offset(0, 18),
+                          ),
                           BoxShadow(
-                            color: Color(0x7007030E),
-                            blurRadius: 34,
-                            offset: Offset(0, 16),
+                            color: const Color(0xFF1282AF)
+                                .withValues(alpha: 0.28 * (1 - t)),
+                            blurRadius: 44,
+                            offset: const Offset(0, 10),
                           ),
                         ],
                       ),
-                      child: Stack(
-                        children: [
-                          ExcludeSemantics(
-                            excluding: folded,
-                            child: IgnorePointer(
-                              ignoring: folded,
-                              child: Opacity(
-                                opacity: detail,
-                                child: Row(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    for (final d in destinations)
-                                      _item(context, d, t, detail),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                          // The folded circle: gold inner ring + the
-                          // current tab's glyph (mockup 07).
-                          if (t < 1.0)
+                      child: ClipRRect(
+                        borderRadius: radius,
+                        child: Stack(
+                          children: [
+                            // Sea waves behind the icons (v2 `.waves`,
+                            // shrunk into the pill).
                             Positioned.fill(
                               child: IgnorePointer(
                                 child: Opacity(
-                                  opacity: 1.0 - detail,
-                                  child: Container(
-                                    margin: const EdgeInsets.all(5),
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: BttColors.gold
-                                            .withValues(alpha: 0.55),
-                                        width: 1.5,
-                                      ),
-                                    ),
-                                    child: Icon(
-                                      selected.selectedIcon,
-                                      color: BttColors.goldBright,
-                                      size: 24,
-                                    ),
+                                  opacity: 0.55 * t,
+                                  child: CustomPaint(
+                                    painter: _BarWavesPainter(),
                                   ),
                                 ),
                               ),
                             ),
-                        ],
+                            ExcludeSemantics(
+                              excluding: folded,
+                              child: IgnorePointer(
+                                ignoring: folded,
+                                child: Opacity(
+                                  opacity: detail,
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: _pillChildren(context, t, detail),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            // The folded droplet: three glyphs inside
+                            // (v2: library / play / import).
+                            if (t < 1.0)
+                              Positioned.fill(
+                                child: IgnorePointer(
+                                  child: Opacity(
+                                    opacity: 1.0 - detail,
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Icon(_dropletIcon(1),
+                                            color: Colors.white, size: 19),
+                                        const SizedBox(width: 7),
+                                        Icon(
+                                          (isPlaying ?? false)
+                                              ? Icons.pause_rounded
+                                              : Icons.play_arrow_rounded,
+                                          color: Colors.white,
+                                          size: 19,
+                                        ),
+                                        const SizedBox(width: 7),
+                                        Icon(_dropletIcon(3),
+                                            color: Colors.white, size: 19),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -355,10 +412,10 @@ class FoldingNavBar extends StatelessWidget {
                             key: const ValueKey('btmus-playback-arc'),
                             painter: _PlaybackArcPainter(
                               progress: playbackProgress!,
-                              colors: [
-                                BttColors.goldDeep,
-                                BttColors.goldBright,
-                                BttColors.gold,
+                              colors: const [
+                                Color(0xFF1282AF),
+                                Color(0xFF7FD0EE),
+                                Color(0xFFE0704F),
                               ],
                             ),
                           ),
@@ -386,6 +443,100 @@ class FoldingNavBar extends StatelessWidget {
     );
   }
 
+  IconData _dropletIcon(int index) {
+    if (destinations.isEmpty) return Icons.circle_outlined;
+    final d = destinations[index.clamp(0, destinations.length - 1)];
+    return d.icon;
+  }
+
+  /// Destinations split around the centre play disc: first half, disc,
+  /// second half (v2: home / library / ▶ / import / settings).
+  List<Widget> _pillChildren(BuildContext context, double t, double detail) {
+    final split = (destinations.length / 2).ceil();
+    return [
+      for (var i = 0; i < destinations.length; i++) ...[
+        if (i == split) _playDisc(detail),
+        _item(context, destinations[i], t, detail),
+      ],
+      if (destinations.length <= split) _playDisc(detail),
+    ];
+  }
+
+  Widget _playDisc(double detail) {
+    final size = 44.0 * detail;
+    Widget disc(bool playing, VoidCallback? onTap) => Semantics(
+          button: true,
+          label: playing ? 'Pause' : 'Play',
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: onTap,
+              customBorder: const CircleBorder(),
+              child: Container(
+                width: size,
+                height: size,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    center: Alignment(-0.36, -0.44),
+                    radius: 1.05,
+                    colors: [
+                      Color(0xFFE0704F),
+                      Color(0xFFC04D36),
+                      Color(0xFF8F3524),
+                    ],
+                    stops: [0, 0.62, 1],
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Color(0x8CC04D36),
+                      blurRadius: 24,
+                      offset: Offset(0, 9),
+                    ),
+                  ],
+                ),
+                child: Icon(
+                  playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  color: Colors.white,
+                  size: 18 * detail,
+                ),
+              ),
+            ),
+          ),
+        );
+    return Center(
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: 4 * detail),
+        child: onPlayTap != null
+            ? disc(isPlaying ?? false, onPlayTap)
+            : Consumer(
+                builder: (context, ref, _) {
+                  // Self-wire to the real handler; no scope / no
+                  // override (tests) leaves a plain, honest disc.
+                  BttAudioHandler? handler;
+                  try {
+                    handler = ref.watch(audioHandlerProvider);
+                  } catch (_) {
+                    handler = null;
+                  }
+                  if (handler == null) return disc(isPlaying ?? false, null);
+                  final h = handler;
+                  return StreamBuilder<PlaybackState>(
+                    stream: h.playbackState,
+                    builder: (context, snap) {
+                      final playing = snap.data?.playing ?? false;
+                      return disc(
+                        playing,
+                        () => playing ? h.pause() : h.play(),
+                      );
+                    },
+                  );
+                },
+              ),
+      ),
+    );
+  }
+
   Widget _item(
     BuildContext context,
     FoldingNavDestination d,
@@ -393,89 +544,52 @@ class FoldingNavBar extends StatelessWidget {
     double detail,
   ) {
     final selected = selectedIndex == d.tabIndex;
-    final color = selected ? BttColors.goldBright : BttColors.textSecondary;
+    final color = selected
+        ? Colors.white
+        : const Color(0xFFFAF9F5).withValues(alpha: 0.78);
     return Expanded(
-      child: Padding(
-        padding: EdgeInsets.all(6 * t),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            onTap: () => onSelected(d.tabIndex),
-            borderRadius: BorderRadius.circular(999),
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: selected
-                    ? LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          BttColors.gold.withValues(alpha: 0.20 * detail),
-                          BttColors.accentViolet
-                              .withValues(alpha: 0.22 * detail),
-                          BttColors.accentMagenta
-                              .withValues(alpha: 0.13 * detail),
-                        ],
-                      )
-                    : null,
-                borderRadius: BorderRadius.circular(999),
-                border: selected
-                    ? Border.all(
-                        color: BttColors.gold.withValues(alpha: 0.22 * detail))
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: () => onSelected(d.tabIndex),
+          borderRadius: BorderRadius.circular(999),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                selected ? d.selectedIcon : d.icon,
+                color: color,
+                size: lerpDouble(16, 23, t),
+                shadows: selected
+                    ? const [
+                        Shadow(color: Color(0xE6148CBE), blurRadius: 9),
+                      ]
                     : null,
               ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    selected ? d.selectedIcon : d.icon,
-                    color: color,
-                    size: lerpDouble(16, 22, t),
-                  ),
-                  ClipRect(
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      heightFactor: detail,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const SizedBox(height: 3),
-                          Text(
-                            d.label.toUpperCase(),
-                            maxLines: 1,
-                            softWrap: false,
-                            overflow: TextOverflow.fade,
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodyMedium
-                                ?.copyWith(
-                                  color: color,
-                                  fontSize: 8.5,
-                                  letterSpacing: 1.6,
-                                  fontWeight: selected
-                                      ? FontWeight.w700
-                                      : FontWeight.w600,
-                                ),
+              ClipRect(
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  heightFactor: detail,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Text(
+                      d.label.toUpperCase(),
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.fade,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: color,
+                            fontSize: 8,
+                            letterSpacing: 1.4,
+                            fontWeight:
+                                selected ? FontWeight.w700 : FontWeight.w600,
                           ),
-                          const SizedBox(height: 3),
-                          Container(
-                            width: 20,
-                            height: 2,
-                            decoration: BoxDecoration(
-                              // The BT thread: the monogram gradient's
-                              // one appearance in the chrome.
-                              gradient:
-                                  selected ? BttColors.accentGradient : null,
-                              borderRadius: BorderRadius.circular(1),
-                            ),
-                          ),
-                        ],
-                      ),
                     ),
                   ),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),
@@ -483,7 +597,39 @@ class FoldingNavBar extends StatelessWidget {
   }
 }
 
-/// Thin gold arc just outside the folded circle, from twelve o'clock,
+/// The two sea waves inside the pill (v2 `.waves` paths, scaled):
+/// BT blue over terracotta, low alpha, behind the icons.
+class _BarWavesPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    Path wave(double base, double amp) {
+      final p = Path()..moveTo(0, base);
+      p.quadraticBezierTo(
+          size.width * 0.25, base - amp, size.width * 0.5, base);
+      p.quadraticBezierTo(
+          size.width * 0.75, base + amp, size.width, base - amp * 0.4);
+      p
+        ..lineTo(size.width, size.height)
+        ..lineTo(0, size.height)
+        ..close();
+      return p;
+    }
+
+    canvas.drawPath(
+      wave(size.height * 0.58, 9),
+      Paint()..color = const Color(0xFF006491).withValues(alpha: 0.34),
+    );
+    canvas.drawPath(
+      wave(size.height * 0.78, 7),
+      Paint()..color = const Color(0xFFC04D36).withValues(alpha: 0.26),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BarWavesPainter old) => false;
+}
+
+/// Thin arc just outside the folded droplet, from twelve o'clock,
 /// clockwise — the mini-player's progress, folded.
 class _PlaybackArcPainter extends CustomPainter {
   final double progress;

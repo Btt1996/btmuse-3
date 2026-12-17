@@ -24,18 +24,18 @@ class PlatformCopy {
   const PlatformCopy(this.platform);
 
   static PlatformCopy get current => PlatformCopy(
-    Platform.isIOS
-        ? CopyPlatform.ios
-        : Platform.isAndroid
-        ? CopyPlatform.android
-        : CopyPlatform.other,
-  );
+        Platform.isIOS
+            ? CopyPlatform.ios
+            : Platform.isAndroid
+                ? CopyPlatform.android
+                : CopyPlatform.other,
+      );
 
   bool get _ios => platform == CopyPlatform.ios;
 
   /// App version named in network User-Agents. Kept in step with
-  /// `UpdateService.currentVersion` and pubspec (3.2.0).
-  static const String appVersion = '3.2.0';
+  /// `UpdateService.currentVersion` and pubspec (4.0.0).
+  static const String appVersion = '4.0.0';
 
   /// Platform-derived User-Agent, e.g. `BttMusic/3.2.0 (Android;
   /// Flutter)`. Never claims a platform the build is not running on.
@@ -61,9 +61,9 @@ class PlatformCopy {
   /// wordings name only the import paths 3.2 actually has.
   String get homeEmptyImportHint => _ios
       ? 'Import MP3/M4A/FLAC/WAV files from iOS Files, scan '
-            'Telegram bot chats, or match a playlist against your library.'
+          'Telegram bot chats, or match a playlist against your library.'
       : 'Import MP3/M4A/FLAC/WAV files from your files, scan '
-            'Telegram bot chats, or match a playlist against your library.';
+          'Telegram bot chats, or match a playlist against your library.';
 
   // --- Import ---
 
@@ -95,15 +95,15 @@ class PlatformCopy {
   /// runs with the token as typed; only remembering it failed.
   String get tokenNotSavedWarning => _ios
       ? 'The token works, but the iOS Keychain refused to save it, so '
-            'you may have to paste it again next time.'
+          'you may have to paste it again next time.'
       : 'The token works, but secure storage on this phone refused to '
-            'save it, so you may have to paste it again next time.';
+          'save it, so you may have to paste it again next time.';
 
   String get savedTokenUnreadableWarning => _ios
       ? 'A saved token could not be read from the iOS Keychain. '
-            'Paste the bot token again.'
+          'Paste the bot token again.'
       : 'A saved token could not be read from secure storage on this '
-            'phone. Paste the bot token again.';
+          'phone. Paste the bot token again.';
 
   // --- Backup / library file ---
 
@@ -113,61 +113,91 @@ class PlatformCopy {
   String get exportLibraryFileTitle =>
       _ios ? 'Export library file to iCloud Drive' : 'Export library file';
 
+  /// 4.0 Phase 2: the one .btmu file now carries the songs themselves
+  /// (audio + artwork + playlists + settings), so restoring it brings
+  /// every song back — nothing re-downloads. It is still a file the
+  /// user saves and opens by hand: iOS picks iCloud Drive in Files,
+  /// Android picks Google Drive in the system picker. No automatic
+  /// sync is claimed on either platform.
   String get exportLibraryFileBody => _ios
-      ? 'Save the single .btmu library file to iCloud Drive, then open '
-            'it on another device to restore your library and playlists. '
-            'The file holds the library and playlists only — audio is NOT '
-            'in the file, so songs re-download from their sources on the '
-            'other device. This is a manual file you save and open yourself: '
-            'there is no automatic sync and no CloudKit in this app.'
-      : 'Save the single .btmu library file wherever you keep files '
-            '(Google Drive, Downloads…), then open it on another device '
-            'to restore your library and playlists. '
-            'The file holds the library and playlists only — audio is NOT '
-            'in the file, so songs re-download from their sources on the '
-            'other device. This is a manual file you save and open yourself: '
-            'there is no automatic sync in this app.';
+      ? 'One .btmu file with ALL your songs inside it — audio, artwork, '
+          'playlists and settings. Save it to iCloud Drive, then open '
+          'it on another device and every song comes back. This is a '
+          'manual file you save and open yourself: there is no '
+          'automatic sync and no CloudKit in this app.'
+      : 'One .btmu file with ALL your songs inside it — audio, artwork, '
+          'playlists and settings. Save it to Google Drive (or wherever '
+          'you keep files), then open it on another device and every '
+          'song comes back. This is a manual file you save and open '
+          'yourself: there is no automatic sync in this app.';
 
   String get exportLibraryFileSubtitle => _ios
       ? 'Save the whole library as one .btmu file — put it in iCloud Drive'
       : 'Save the whole library as one .btmu file';
 
+  /// Backup screen headline — same promise on both platforms.
+  String get backupHeadline => 'All your songs, one file';
+
+  /// The save button names the place the user picks in the system
+  /// file picker. It never claims the app syncs there by itself.
+  String get backupSaveButtonTitle =>
+      _ios ? 'Save to iCloud Drive' : 'Save to Google Drive';
+
+  String get backupSaveHint => _ios
+      ? 'You choose iCloud Drive in Files when you save.'
+      : 'You choose Google Drive in the picker when you save.';
+
+  String get backupRestoreButtonTitle => 'Restore from a .btmu file';
+
+  String get backupRestoreHint => _ios
+      ? 'Pick your .btmu backup from Files — iCloud Drive included. '
+          'Older library files still restore too.'
+      : 'Pick your .btmu backup — from Google Drive or your files. '
+          'Older library files still restore too.';
+
+  /// Settings backup card (title + subtitle lines).
+  String get backupSettingsTitle =>
+      _ios ? 'Backup to iCloud Drive' : 'Backup to Google Drive';
+
+  String get backupSettingsSubtitle =>
+      'One .btmu file, all your songs & playlists';
+
   // --- Settings / storage / audio ---
 
   String get updateInstallNote => _ios
       ? 'iOS cannot self-update — there is no in-app install. '
-            'Sideload the new unsigned IPA from the release page, '
-            'the same way this build was installed.'
+          'Sideload the new unsigned IPA from the release page, '
+          'the same way this build was installed.'
       : 'Download the new APK from the release page and install it '
-            'over this build. From 3.2 on, releases carry the same '
-            'permanent signature, so installing over keeps your library.';
+          'over this build. From 3.2 on, releases carry the same '
+          'permanent signature, so installing over keeps your library.';
 
   String get freeSpaceNote => _ios
       ? 'Free space: not available in-app (no disk-space plugin). '
-            'Check iOS Settings > General > iPhone Storage.'
+          'Check iOS Settings > General > iPhone Storage.'
       : 'Free space: not available in-app (no disk-space plugin). '
-            'Check Settings > Storage.';
+          'Check Settings > Storage.';
 
   String get hearingSafetyNote => _ios
       ? 'Prolonged high-SPL listening over headphones can cause hearing '
-            'fatigue. iOS hardware & Headphone Safety limits still govern '
-            'final speaker/DAC voltage.'
+          'fatigue. iOS hardware & Headphone Safety limits still govern '
+          'final speaker/DAC voltage.'
       : 'Prolonged high-SPL listening over headphones can cause hearing '
-            'fatigue. Your phone\'s hardware and volume limits still govern '
-            'final speaker/DAC voltage.';
+          'fatigue. Your phone\'s hardware and volume limits still govern '
+          'final speaker/DAC voltage.';
 
   /// Earphone-button behaviour, documented in Settings. Android gets
   /// the 3.2 press counter; iOS keeps the operating system's own
   /// gestures, so the two sentences honestly differ.
   String get earphoneControlsNote => _ios
       ? 'Earphone button: one press plays or pauses, two presses go '
-            'to the next song, three go back — iOS reads the presses '
-            'itself.'
+          'to the next song, three go back — iOS reads the presses '
+          'itself.'
       : 'Earphone button: one press plays or pauses, two presses go '
-            'to the next song, three presses jump 30 seconds forward in '
-            'the song. A single press waits about half a second, in case '
-            'a second press is coming. Next and previous buttons on the '
-            'earphones still act at once.';
+          'to the next song, three presses jump 30 seconds forward in '
+          'the song. A single press waits about half a second, in case '
+          'a second press is coming. Next and previous buttons on the '
+          'earphones still act at once.';
 
   // --- Connect (screen owned by the Connect lane; wording here) ---
 
@@ -185,26 +215,33 @@ class PlatformCopy {
   /// [userAgent] is included: it must not claim the wrong platform
   /// either.
   List<String> get allStrings => [
-    userAgent,
-    libraryImportFromFiles,
-    homeEmptyImportHint,
-    filesRowSubtitle,
-    localStorageEyebrow,
-    importFromFilesTitle,
-    telegramRowSubtitle,
-    botTokenTitle,
-    downloadBotTokenTitle,
-    tokenNotSavedWarning,
-    savedTokenUnreadableWarning,
-    libraryFileTileTitle,
-    exportLibraryFileTitle,
-    exportLibraryFileBody,
-    exportLibraryFileSubtitle,
-    updateInstallNote,
-    freeSpaceNote,
-    hearingSafetyNote,
-    earphoneControlsNote,
-    connectPeerUnreachableNote,
-    connectRemoteUnreachableNote,
-  ];
+        userAgent,
+        libraryImportFromFiles,
+        homeEmptyImportHint,
+        filesRowSubtitle,
+        localStorageEyebrow,
+        importFromFilesTitle,
+        telegramRowSubtitle,
+        botTokenTitle,
+        downloadBotTokenTitle,
+        tokenNotSavedWarning,
+        savedTokenUnreadableWarning,
+        libraryFileTileTitle,
+        exportLibraryFileTitle,
+        exportLibraryFileBody,
+        exportLibraryFileSubtitle,
+        backupHeadline,
+        backupSaveButtonTitle,
+        backupSaveHint,
+        backupRestoreButtonTitle,
+        backupRestoreHint,
+        backupSettingsTitle,
+        backupSettingsSubtitle,
+        updateInstallNote,
+        freeSpaceNote,
+        hearingSafetyNote,
+        earphoneControlsNote,
+        connectPeerUnreachableNote,
+        connectRemoteUnreachableNote,
+      ];
 }

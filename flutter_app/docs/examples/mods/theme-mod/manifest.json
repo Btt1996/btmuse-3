@@ -1,0 +1,1 @@
+{"btmusMod":1,"id":"com.example.deepsea","name":"Deep Sea","author":"Example","version":"1.0.0","description":"Deeper blue sea on Home, terracotta Library stays.","layer":"A","btmus":{"min":"4.0.0","max":null},"permissions":["ui.theme","ui.screens"],"hosts":[],"modules":[{"type":"theme","file":"theme.json"},{"type":"screen","file":"screen.json"}],"scripts":[]}

@@ -68,7 +68,7 @@ class ConnectNode {
     required this.stateProvider,
     required this.onCommand,
     this.extension,
-    this.appVersion = 'Btmus 3.2',
+    this.appVersion = 'Btmus 4.0',
     this.handshakeTimeout = const Duration(seconds: 5),
     this.heartbeatInterval = const Duration(seconds: 10),
     this.deadAfter = const Duration(seconds: 30),

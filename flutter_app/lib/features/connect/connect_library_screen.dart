@@ -1,4 +1,4 @@
-// The other phone's library (Noir Salon mockup 05): glass rows with
+// The other phone's library (BT Sea mockup 05): glass rows with
 // generated covers (thumbnails are a deferred phase — no artwork crosses
 // in 3.2), sizes, gold selection checks, one clear Transfer button.
 // "Original quality. Nothing leaves your two phones." Play and queue act
@@ -10,7 +10,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/theme/btt_theme.dart';
 import '../../app/widgets/btt_artwork.dart';
-import '../../app/widgets/noir_salon.dart';
+import '../../app/widgets/bt_sea_widgets.dart';
 import 'connect_library.dart';
 import 'connect_offer_dialog.dart';
 import 'connect_service.dart';
@@ -247,11 +247,11 @@ class _ConnectLibraryScreenState extends State<ConnectLibraryScreen> {
     return ConnectOfferListener(
       service: service,
       child: Scaffold(
-        backgroundColor: BttColors.bgObsidian,
+        backgroundColor: Colors.transparent,
         appBar: AppBar(
           backgroundColor: Colors.transparent,
           elevation: 0,
-          title: const NoirEyebrow('Connect · Library'),
+          title: const BtEyebrow('Connect · Library'),
           centerTitle: true,
           actions: [
             IconButton(
@@ -261,7 +261,7 @@ class _ConnectLibraryScreenState extends State<ConnectLibraryScreen> {
             ),
           ],
         ),
-        body: NoirBackground(
+        body: SeaBackground(
           child: ListenableBuilder(
             listenable: service,
             builder: (context, _) {
@@ -295,7 +295,7 @@ class _ConnectLibraryScreenState extends State<ConnectLibraryScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
       children: [
-        NoirEyebrow(_mine ? 'Send from this phone' : 'On $peerName'),
+        BtEyebrow(_mine ? 'Send from this phone' : 'On $peerName'),
         const SizedBox(height: BttSpacing.s8),
         Text(_mine ? 'Your library' : '$peerName\'s library',
             style: text.displayMedium),
@@ -400,7 +400,7 @@ class _ConnectLibraryScreenState extends State<ConnectLibraryScreen> {
   Widget _progressCard(ConnectTransferInfo t) {
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: noirGlassDecoration(radius: 18),
+      decoration: btGlassDecoration(radius: 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -442,7 +442,7 @@ class _ConnectLibraryScreenState extends State<ConnectLibraryScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: noirGlassDecoration(radius: 18, shadow: false),
+      decoration: btGlassDecoration(radius: 18, shadow: false),
       child: Row(
         children: [
           BttArtwork(seed: track.id, size: 48, radius: 12),
@@ -504,7 +504,7 @@ class _ConnectLibraryScreenState extends State<ConnectLibraryScreen> {
               height: 28,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                gradient: selected ? noirGoldGradient() : null,
+                gradient: selected ? btDiscGradient() : null,
                 border: Border.all(
                     color: here ? BttColors.borderSubtle : BttColors.gold),
               ),
@@ -527,7 +527,7 @@ class _ConnectLibraryScreenState extends State<ConnectLibraryScreen> {
         Container(
           margin: const EdgeInsets.only(bottom: 8),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: noirGlassDecoration(radius: 18, shadow: false),
+          decoration: btGlassDecoration(radius: 18, shadow: false),
           child: Row(
             children: [
               BttArtwork(seed: track.id, size: 48, radius: 12),

@@ -98,14 +98,18 @@ final smartRemixConfigProvider = StateProvider<SmartRemixConfig>((ref) {
 
 /// Global bottom-tab indices inside AppShell.
 ///
-/// 3.2: four tabs, in mockup order — Home, Library, Connect, Import.
-/// Playlists lives inside Library.
+/// 4.0 design v2 order — Home, Library, Import, Settings (centre play
+/// disc in the pill). Connect is pushed from Import/Home; Playlists
+/// lives inside Library.
 abstract final class BttTab {
   static const int home = 0;
   static const int library = 1;
-  static const int connect = 2;
-  static const int importCenter = 3;
+  static const int importCenter = 2;
+  static const int settings = 3;
 }
+
+/// Sharbon on/off, persisted by Settings under 'sharbon_enabled'.
+final sharbonEnabledProvider = StateProvider<bool>((ref) => true);
 
 /// Global bottom-tab navigation index inside AppShell.
 final currentTabIndexProvider = StateProvider<int>((ref) => BttTab.home);

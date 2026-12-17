@@ -10,6 +10,9 @@ import 'package:btmu/core/storage/local_database.dart';
 import 'package:btmu/core/storage/secure_credentials_store.dart';
 import 'package:btmu/data/repositories/library_repository.dart';
 import 'package:btmu/features/settings/custom_font_service.dart';
+import 'package:btmu/features/mods/mod_runtime.dart';
+import 'package:btmu/features/mods/mod_store.dart';
+import 'package:btmu/features/provider/provider_store.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -70,6 +73,18 @@ Future<void> main() async {
     await audioHandler.initialize();
   } catch (e) {
     debugPrint('Btmus startup: audio handler initialize failed: $e');
+  }
+
+  // Phase 6 mods apply at startup (theme sea overrides + provider
+  // registration/pruning), not only when Settings opens. Guarded: a
+  // broken mod store never blocks the app or the library.
+  try {
+    final modStore = await ModStore.open();
+    final state = await modStore.load();
+    await ModRuntime(modStore, providerStore: SqfliteProviderStore(db))
+        .applyAll(mods: state.mods, safeMode: state.safeMode);
+  } catch (e) {
+    debugPrint('Btmus startup: mods apply failed, core unaffected: $e');
   }
 
   runApp(

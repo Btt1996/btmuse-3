@@ -1,7 +1,7 @@
 name: btmu
-description: "Btmus 3.2 Noir Salon — offline-first music player for iPhone and Android: your files, Telegram import, playlist match, Connect library transfer, Smart Remix."
+description: "Btmus 4.0 by Taboubi Ahmed — official BT rebrand. Living sea, Sharbon, your files, Telegram import, playlist match, Connect."
 publish_to: "none"
-version: 3.2.0+34
+version: 4.0.0+35
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -27,6 +27,9 @@ dependencies:
   flutter_secure_storage: ^9.2.2
   bonsoir: ^7.1.5
   video_player: ^2.14.1
+  url_launcher: ^6.3.1
+  archive: ^3.6.1
+  flutter_js: ^0.8.7
 
 dev_dependencies:
   flutter_test:
@@ -36,4 +39,14 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/images/app_logo.png
+    - assets/images/
+    - assets/icons/
+    - assets/sharbon/
+  shaders:
+    - assets/shaders/living_sea.frag
+  fonts:
+    - family: btsansfont
+      fonts:
+        - asset: assets/fonts/btsansfont-Regular.ttf
+        - asset: assets/fonts/btsansfont-Bold.ttf
+          weight: 700

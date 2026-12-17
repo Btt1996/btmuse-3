@@ -61,7 +61,7 @@ class _ConnectRemoteScreenState extends State<ConnectRemoteScreen> {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     return Scaffold(
-      backgroundColor: BttColors.bgObsidian,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,

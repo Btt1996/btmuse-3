@@ -8,15 +8,20 @@ import 'package:btmu/app/btt_motion.dart';
 import 'package:btmu/app/providers/app_providers.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
 import 'package:btmu/app/widgets/folding_nav_bar.dart';
+import 'package:btmu/app/sea/living_sea.dart';
+import 'package:btmu/app/shell/opening_lockup.dart';
+import 'package:btmu/app/sharbon/sharbon_engine.dart';
+import 'package:btmu/app/sharbon/sharbon_overlay.dart';
 import 'package:btmu/core/deep_link.dart';
 import 'package:btmu/data/models/track.dart';
 import 'package:btmu/features/connect/connect_offer_dialog.dart';
 import 'package:btmu/features/connect/connect_providers.dart';
-import 'package:btmu/features/connect/connect_screen.dart';
 import 'package:btmu/features/home/home_screen.dart';
 import 'package:btmu/features/import_center/import_center_screen.dart';
 import 'package:btmu/features/library/library_screen.dart';
 import 'package:btmu/features/player/mini_player.dart';
+import 'package:btmu/features/settings/settings_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class BttMusicApp extends ConsumerWidget {
   const BttMusicApp({super.key});
@@ -37,6 +42,34 @@ class BttMusicApp extends ConsumerWidget {
         variant: variant,
         customFontFamily: customFontFamily,
       ),
+      builder: (context, child) {
+        // Btmus 4.0 shell: living sea behind everything, opening lockup
+        // glides to the top corner and stays. Sea dominant follows tab.
+        return Consumer(
+          builder: (context, ref, _) {
+            final tab = ref.watch(currentTabIndexProvider);
+            final page = switch (tab) {
+              BttTab.library => SeaPage.library,
+              BttTab.importCenter => SeaPage.importPage,
+              BttTab.settings => SeaPage.settings,
+              _ => SeaPage.home,
+            };
+            return Stack(
+              children: [
+                const ColoredBox(color: Color(0xFF0A0A09)),
+                Positioned.fill(child: LivingSea(page: page)),
+                if (child != null)
+                  Padding(
+                    padding: EdgeInsets.only(
+                        top: MediaQuery.paddingOf(context).top + 40),
+                    child: child,
+                  ),
+                const OpeningLockup(),
+              ],
+            );
+          },
+        );
+      },
       home: const DeepLinkBootstrap(child: AppShell()),
     );
   }
@@ -146,13 +179,12 @@ class AppShell extends ConsumerStatefulWidget {
 
 class _AppShellState extends ConsumerState<AppShell>
     with SingleTickerProviderStateMixin {
-  // 3.2: four tabs in mockup order — Home, Library, Connect, Import.
-  // Playlists lives inside Library.
+  // 4.0 v2: Home, Library, Import, Settings. Connect pushed.
   static const _screens = <Widget>[
     HomeScreen(),
     LibraryScreen(),
-    ConnectScreen(),
     ImportCenterScreen(),
+    SettingsScreen(),
   ];
 
   /// Folding bar (3.2 deterministic): one state machine, one animation. The mini-player
@@ -160,6 +192,7 @@ class _AppShellState extends ConsumerState<AppShell>
   /// the strip sinks and fades as the pill closes into its circle, and
   /// the circle carries the gradient playback arc.
   final FoldingBarController _folding = FoldingBarController();
+  final SharbonEngine _sharbon = SharbonEngine();
   late final AnimationController _barAnimation;
 
   @override
@@ -176,7 +209,18 @@ class _AppShellState extends ConsumerState<AppShell>
     // in main().
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_startConnect());
+      unawaited(_loadSharbon());
     });
+  }
+
+  Future<void> _loadSharbon() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (mounted) {
+        ref.read(sharbonEnabledProvider.notifier).state =
+            prefs.getBool('sharbon_enabled') ?? true;
+      }
+    } catch (_) {}
   }
 
   Future<void> _startConnect() async {
@@ -197,6 +241,7 @@ class _AppShellState extends ConsumerState<AppShell>
   void dispose() {
     _folding.removeListener(_syncBarAnimation);
     _folding.dispose();
+    _sharbon.dispose();
     _barAnimation.dispose();
     super.dispose();
   }
@@ -240,6 +285,35 @@ class _AppShellState extends ConsumerState<AppShell>
                 children: _screens,
               ),
             ),
+            // Sharbon overlay: real playback/folded state, never blocks UI.
+            if (ref.watch(sharbonEnabledProvider))
+              Positioned.fill(
+                child: AnimatedBuilder(
+                  animation: _barAnimation,
+                  builder: (context, _) {
+                    final handler = ref.watch(audioHandlerProvider);
+                    return StreamBuilder<PlaybackState>(
+                      stream: handler.playbackState,
+                      builder: (context, snap) => SharbonOverlay(
+                        engine: _sharbon,
+                        playing: snap.data?.playing ?? false,
+                        hasTrack: handler.currentTrack != null,
+                        folded: _barAnimation.value < 0.5,
+                        size: 76,
+                        homePoint: const SharbonPoint(0.84, 0.76),
+                        progress: handler.currentTrack == null
+                            ? 0
+                            : btmusPlaybackProgress(
+                                track: handler.currentTrack!,
+                                state: snap.data,
+                                mediaDuration:
+                                    handler.mediaItem.value?.duration,
+                              ),
+                      ),
+                    );
+                  },
+                ),
+              ),
             // Mini-player + folding bar, one controller. Both stay inside
             // AppShell (below the Navigator) so the Hero artwork morph to
             // FullScreenPlayer keeps working; the mini-player is never
@@ -321,7 +395,7 @@ class _FoldingBarWithProgress extends ConsumerWidget {
     required this.onExpandTap,
   });
 
-  // Pill order Home / Library / Connect / Import; indices follow [BttTab].
+  // Pill order v2 Home / Library / (play) / Import / Settings.
   static const _destinations = <FoldingNavDestination>[
     FoldingNavDestination(
       tabIndex: BttTab.home,
@@ -331,21 +405,21 @@ class _FoldingBarWithProgress extends ConsumerWidget {
     ),
     FoldingNavDestination(
       tabIndex: BttTab.library,
-      icon: Icons.album_outlined,
-      selectedIcon: Icons.album_rounded,
+      icon: Icons.library_music_outlined,
+      selectedIcon: Icons.library_music_rounded,
       label: 'Library',
     ),
     FoldingNavDestination(
-      tabIndex: BttTab.connect,
-      icon: Icons.devices_outlined,
-      selectedIcon: Icons.devices_rounded,
-      label: 'Connect',
+      tabIndex: BttTab.importCenter,
+      icon: Icons.download_outlined,
+      selectedIcon: Icons.download_rounded,
+      label: 'Import',
     ),
     FoldingNavDestination(
-      tabIndex: BttTab.importCenter,
-      icon: Icons.add_circle_outline_rounded,
-      selectedIcon: Icons.add_circle_rounded,
-      label: 'Import',
+      tabIndex: BttTab.settings,
+      icon: Icons.wb_sunny_outlined,
+      selectedIcon: Icons.wb_sunny_rounded,
+      label: 'Settings',
     ),
   ];
 

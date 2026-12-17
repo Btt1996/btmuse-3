@@ -14,7 +14,7 @@
 // live in `btt_theme_variant.dart`; `signatureTokens` holds the values
 // below, so the default look is unchanged.
 //
-// FONTS (3.2 Noir Salon):
+// FONTS (3.2 BT Sea):
 //   Body    — Plus Jakarta Sans (GoogleFonts.plusJakartaSansTextTheme)
 //   Display — Playfair Display, w600 (serif display + app-bar titles;
 //             headlineSmall carries the gold-italic variant)
@@ -32,7 +32,7 @@
 //
 // TYPE SCALE (3.2): display serif 38/30/24, section serif 20, titles
 //   16/15, body 13.5, captions 11.5. Letterspaced uppercase eyebrows
-//   (~10 px, see noir_salon.dart) are the engraving. Gold text only for
+//   (~10 px, see bt_sea_widgets.dart) are the engraving. Ivory text only for
 //   large display and labels on dark; body stays ivory/lilac.
 //
 // SPACING SCALE — the only spacing values used in the app:
@@ -43,7 +43,6 @@
 //   another stream and is not touched here.
 // ──────────────────────────────────────────────────────────────────────────
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:btmu/app/theme/btt_theme_variant.dart';
 
 class BttColors {
@@ -72,7 +71,7 @@ class BttColors {
   // Glass surface: warm tint over the plum ground.
   static Color glassSurface = signatureTokens.glassSurface;
 
-  // Noir Salon materials (3.2): champagne golds, burgundy silk, plum.
+  // BT Sea materials (3.2): champagne golds, burgundy silk, plum.
   // Mono answers in silver, Aurora in amber — see the tokens.
   static Color gold = signatureTokens.gold;
   static Color goldDeep = signatureTokens.goldDeep;
@@ -172,30 +171,35 @@ class BttTheme {
     final base = ThemeData.dark().textTheme;
     return buildDarkThemeFromTextThemes(
       variant: variant,
-      bodyTextTheme: customFontFamily != null
-          ? base.apply(fontFamily: customFontFamily)
-          : GoogleFonts.plusJakartaSansTextTheme(base),
+      bodyTextTheme: base.apply(
+        fontFamily: customFontFamily ?? 'btsansfont',
+        fontFamilyFallback: const ['Roboto', 'sans-serif'],
+      ),
       displayStyle: customFontFamily != null
           ? TextStyle(
               fontFamily: customFontFamily,
               fontWeight: FontWeight.w700,
               letterSpacing: -0.4,
             )
-          : GoogleFonts.playfairDisplay(
-              fontWeight: FontWeight.w600,
-              letterSpacing: -0.2,
-            ).copyWith(fontFamilyFallback: const ['Georgia', 'serif']),
+          : const TextStyle(
+              fontFamily: 'btsansfont',
+              fontFamilyFallback: ['Roboto', 'sans-serif'],
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.4,
+            ),
       displayItalicStyle: customFontFamily != null
           ? TextStyle(
               fontFamily: customFontFamily,
               fontWeight: FontWeight.w600,
               fontStyle: FontStyle.italic,
             )
-          : GoogleFonts.playfairDisplay(
-              fontWeight: FontWeight.w600,
+          : const TextStyle(
+              fontFamily: 'btsansfont',
+              fontFamilyFallback: ['Roboto', 'sans-serif'],
+              fontWeight: FontWeight.w700,
               fontStyle: FontStyle.italic,
-            ).copyWith(fontFamilyFallback: const ['Georgia', 'serif']),
-      monoTextTheme: GoogleFonts.jetBrainsMonoTextTheme(base),
+            ),
+      monoTextTheme: base.apply(fontFamily: 'btsansfont'),
       customFontFamily: customFontFamily,
     );
   }
@@ -223,7 +227,7 @@ class BttTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
-      scaffoldBackgroundColor: tokens.bgObsidian,
+      scaffoldBackgroundColor: Colors.transparent, // living sea behind shell
       colorScheme: ColorScheme.dark(
         primary: tokens.accentPink,
         secondary: tokens.accentViolet,
@@ -264,7 +268,7 @@ class BttTheme {
         labelSmall: monoLabel?.copyWith(color: tokens.textMuted),
       ),
       appBarTheme: AppBarTheme(
-        backgroundColor: tokens.bgObsidian,
+        backgroundColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,

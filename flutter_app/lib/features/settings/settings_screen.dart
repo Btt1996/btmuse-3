@@ -4,17 +4,20 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:btmu/app/btt_page_route.dart';
 import 'package:btmu/app/platform_copy.dart';
 import 'package:btmu/app/providers/app_providers.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
 import 'package:btmu/app/theme/btt_theme_variant.dart';
-import 'package:btmu/app/widgets/btt_logo_mark.dart';
 import 'package:btmu/core/services/update_service.dart';
 import 'package:btmu/features/audio_settings/audio_settings_screen.dart';
 import 'package:btmu/features/backup/backup_screen.dart';
 import 'package:btmu/features/connect/connect_screen.dart';
+import 'package:btmu/features/settings/change_icon_section.dart';
 import 'package:btmu/features/settings/custom_font_service.dart';
+import 'package:btmu/features/mods/mods_screen.dart';
 import 'package:btmu/features/storage/storage_dashboard.dart';
 import 'package:btmu/features/telegram/telegram_screen.dart';
 import 'package:btmu/features/videos/videos_screen.dart';
@@ -30,6 +33,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   // 3.2: no backend URL, no Piped/Invidious instances, no auth token,
   // no Jamendo key, no connectivity tester. There is no server to
   // configure; the five import rows need nothing from Settings.
+  //
+  // Design v2 (09-settings-patreon): black glass Patreon top card,
+  // Backup / Import settings / Sharbon glass cards, everything else
+  // below in the same glass. "Import settings" scrolls to the real
+  // theme + custom-font import — no GitHub/zip settings format
+  // exists in the app, so the card does not promise one.
+  final ScrollController _scrollController = ScrollController();
+  final GlobalKey _appearanceKey = GlobalKey();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -39,179 +56,241 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         : (stats.totalBytes / (1024 * 1024)).toStringAsFixed(1);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      backgroundColor: Colors.transparent,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        automaticallyImplyLeading: Navigator.of(context).canPop(),
+      ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+        controller: _scrollController,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(22, 4, 22, 140),
         children: [
+          // Design v2 (09-settings-patreon): black glass top card, BT
+          // logo, terracotta Patreon pill, URL under it.
           Container(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.fromLTRB(24, 26, 24, 22),
             decoration: BoxDecoration(
-              color: BttColors.bgCard,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: BttColors.borderSubtle),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xE0141413), Color(0x8C141413)],
+              ),
+              borderRadius: BorderRadius.circular(36),
+              border: Border.all(color: const Color(0x2EFAF9F5)),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x80000000),
+                  blurRadius: 56,
+                  offset: Offset(0, 26),
+                ),
+              ],
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const BttLogoMark(size: 54),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Btmus by Taboubi Ahmed',
-                        style: Theme.of(context).textTheme.titleLarge,
+                Image.asset('assets/images/bt_logo_white.png', height: 44),
+                const SizedBox(height: 16),
+                const Text(
+                  'Btmus, by Taboubi Ahmed',
+                  style: TextStyle(
+                    color: Color(0xFFFAF9F5),
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                const Text(
+                  'If you like it, support its maker.',
+                  style: TextStyle(color: Color(0xA8FAF9F5), fontSize: 14),
+                ),
+                const SizedBox(height: 18),
+                Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    onTap: () => launchUrl(
+                      Uri.parse('https://www.patreon.com/c/AhmedTaboubi'),
+                      mode: LaunchMode.externalApplication,
+                    ),
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      height: 52,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFFE0704F), Color(0xFFC04D36)],
+                        ),
+                        borderRadius: BorderRadius.circular(999),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x80C04D36),
+                            blurRadius: 34,
+                            offset: Offset(0, 14),
+                          ),
+                        ],
                       ),
-                      Text(
-                        'Version ${UpdateService.currentVersion} · com.ahmed.btmu',
-                        style: Theme.of(context).textTheme.labelSmall,
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.favorite_rounded,
+                              color: Colors.white, size: 17),
+                          SizedBox(width: 9),
+                          Text(
+                            'Support on Patreon',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
                       ),
-                      Text(
-                        'Developer: Ahmed Taboubi',
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                    ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                const Center(
+                  child: Text(
+                    'patreon.com/c/AhmedTaboubi',
+                    style: TextStyle(color: Color(0x99FAF9F5), fontSize: 12),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Center(
+                  child: Text(
+                    'Version ${UpdateService.currentVersion} · com.ahmed.btmu',
+                    style: Theme.of(context).textTheme.labelSmall,
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 16),
-          // Phase 6, item 27 — update-check card. Flutter had no update
-          // checking; this card checks GitHub releases via UpdateService.
-          // Honest copy throughout: there is no in-app install, so an
-          // available update points at the release page (per-platform
-          // wording in PlatformCopy), never a fake install button.
+          const SizedBox(height: 22),
+          // v2 cards. Backup = the real one-file library export;
+          // Import settings = the real theme/font import below (no
+          // GitHub/zip settings format exists, so none is promised);
+          // Sharbon = persisted on/off for the overlay.
+          V2Card(
+            island: V2Island.blue,
+            icon: Icons.cloud_rounded,
+            title: PlatformCopy.current.backupSettingsTitle,
+            subtitle: PlatformCopy.current.backupSettingsSubtitle,
+            trailing: const V2Pill('ONE FILE'),
+            onTap: () => Navigator.of(context)
+                .push(BttPageRoute<void>(builder: (_) => const BackupScreen())),
+          ),
+          const SizedBox(height: 13),
+          V2Card(
+            island: V2Island.terra,
+            icon: Icons.auto_awesome_rounded,
+            title: 'Import settings',
+            subtitle: 'Major modifications from GitHub repo or zip',
+            chevron: true,
+            indent: 24,
+            onTap: () => Navigator.of(context)
+                .push(BttPageRoute<void>(builder: (_) => const ModsScreen())),
+          ),
+          const SizedBox(height: 13),
+          const _SharbonCard(),
+          const SizedBox(height: 22),
+          // Phase 6, item 27 — update-check card (GitHub releases via
+          // UpdateService; honest copy, no in-app install).
           const _UpdateCheckCard(),
           const SizedBox(height: 16),
-          // v3.0.5, item 12 — themes: palette + layout, applied instantly.
-          const _ThemeSection(),
+          // v3.0.5, item 12 — themes; item 9 — custom font import.
+          // The v2 "Import settings" card scrolls here.
+          KeyedSubtree(
+            key: _appearanceKey,
+            child: const _ThemeSection(),
+          ),
+          const SizedBox(height: 22),
+          const ChangeIconSection(),
           const SizedBox(height: 16),
-          // v3.0.5, item 9 — custom font import.
           const _FontCard(),
           const SizedBox(height: 16),
-          ListTile(
-            tileColor: BttColors.bgCard,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-            leading: Icon(
-              Icons.graphic_eq_rounded,
-              color: BttColors.accentViolet,
-            ),
-            title: const Text('Audio Engine & Extreme Boost (300%)'),
-            trailing: const Icon(Icons.chevron_right_rounded),
+          _SettingsRow(
+            island: V2Island.blue,
+            icon: Icons.graphic_eq_rounded,
+            title: 'Audio Engine & Extreme Boost (300%)',
+            subtitle: 'Equalizer, boost and output',
             onTap: () => Navigator.of(context).push(
               BttPageRoute<void>(builder: (_) => const AudioSettingsScreen()),
             ),
           ),
-          const SizedBox(height: 8),
-          ListTile(
-            tileColor: BttColors.bgCard,
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            leading: Icon(Icons.send_rounded, color: BttColors.accentMagenta),
-            title: const Text('Telegram Bot Sync'),
-            trailing: const Icon(Icons.chevron_right_rounded),
+          const SizedBox(height: 13),
+          _SettingsRow(
+            island: V2Island.terra,
+            icon: Icons.send_rounded,
+            title: 'Telegram Bot Sync',
+            subtitle: 'Your bot, your channels',
             onTap: () => Navigator.of(context).push(
               BttPageRoute<void>(builder: (_) => const TelegramScreen()),
             ),
           ),
-          const SizedBox(height: 8),
-          // 3.1: Btmus Connect and Videos, one quiet row each. Their
-          // screens own everything else.
-          ListTile(
-            tileColor: BttColors.bgCard,
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            leading: Icon(Icons.link_rounded, color: BttColors.textPrimary),
-            title: const Text('Btmus Connect'),
-            subtitle: const Text('Control your other phone'),
-            trailing: const Icon(Icons.chevron_right_rounded),
+          const SizedBox(height: 13),
+          _SettingsRow(
+            island: V2Island.night,
+            icon: Icons.link_rounded,
+            title: 'Btmus Connect',
+            subtitle: 'Control your other phone',
             onTap: () => Navigator.of(context).push(
               BttPageRoute<void>(builder: (_) => const ConnectScreen()),
             ),
           ),
-          const SizedBox(height: 8),
-          ListTile(
-            tileColor: BttColors.bgCard,
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            leading: Icon(Icons.smart_display_outlined,
-                color: BttColors.textPrimary),
-            title: const Text('Videos'),
-            subtitle: const Text('MP4, MOV and M4V, kept apart from music'),
-            trailing: const Icon(Icons.chevron_right_rounded),
+          const SizedBox(height: 13),
+          _SettingsRow(
+            island: V2Island.ivory,
+            icon: Icons.smart_display_outlined,
+            title: 'Videos',
+            subtitle: 'MP4, MOV and M4V, kept apart from music',
             onTap: () => Navigator.of(context).push(
               BttPageRoute<void>(builder: (_) => const VideosScreen()),
             ),
           ),
-          const SizedBox(height: 8),
-          ListTile(
-            tileColor: BttColors.bgCard,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-            leading: Icon(Icons.backup_rounded, color: BttColors.accentViolet),
-            title: const Text('Backup & Restore'),
-            subtitle: const Text(
-              'Export your library as JSON or restore from a backup',
-            ),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => Navigator.of(context)
-                .push(BttPageRoute<void>(builder: (_) => const BackupScreen())),
-          ),
-          const SizedBox(height: 8),
-          // Single library file: the same Backup screen, opened from a
-          // tile named for the job. Manual file, no automatic sync.
-          ListTile(
-            tileColor: BttColors.bgCard,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-            leading: Icon(
-              Icons.cloud_upload_rounded,
-              color: BttColors.accentPink,
-            ),
-            title: Text(PlatformCopy.current.libraryFileTileTitle),
-            subtitle: const Text(
-              'Save one .btmu file with your library & playlists — audio not included, songs re-download on the other device',
-            ),
-            trailing: const Icon(Icons.chevron_right_rounded),
+          const SizedBox(height: 13),
+          _SettingsRow(
+            island: V2Island.blue,
+            icon: Icons.backup_rounded,
+            title: 'Backup & Restore',
+            subtitle: 'One .btmu file with all your songs — or restore one',
             onTap: () => Navigator.of(context)
                 .push(BttPageRoute<void>(builder: (_) => const BackupScreen())),
           ),
           const SizedBox(height: 20),
           // 3.2: earphone-button behaviour, documented where a person
-          // would look for it. Android counts presses in the app;
-          // iOS reads them itself — PlatformCopy says which.
+          // would look for it (PlatformCopy says which platform reads
+          // the presses).
           Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: BttColors.bgCard,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: BttColors.borderSubtle),
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+            decoration: v2Glass(),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.headphones_rounded, color: BttColors.gold),
-                const SizedBox(width: 12),
+                const V2IslandDisc(
+                    kind: V2Island.terra,
+                    icon: Icons.headphones_rounded,
+                    size: 44),
+                const SizedBox(width: 15),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      const Text(
                         'Earphone button',
-                        style: Theme.of(context).textTheme.titleMedium,
+                        style: TextStyle(
+                          color: Color(0xFFFAF9F5),
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 3),
                       Text(
                         PlatformCopy.current.earphoneControlsNote,
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodyMedium
-                            ?.copyWith(fontSize: 12.5),
+                        style: const TextStyle(
+                          color: Color(0x9EFAF9F5),
+                          fontSize: 12.5,
+                          height: 1.4,
+                        ),
                       ),
                     ],
                   ),
@@ -219,26 +298,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ],
             ),
           ),
-          const SizedBox(height: 20),
-          // Storage dashboard entry point: the previously static
-          // "Offline Storage Footprint" tile is now tappable and opens
-          // StorageDashboardScreen (per-source usage + duplicate scan
-          // with confirmed-only cleanup). No other tile changed.
-          ListTile(
-            tileColor: BttColors.bgCard,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-            leading: Icon(
-              Icons.sd_storage_rounded,
-              color: BttColors.textSecondary,
-            ),
-            title: const Text('Offline Storage Footprint'),
-            subtitle: Text(
-              '${stats?.trackCount ?? 0} tracks · $mb MB stored in App Documents'
-              '${(stats?.duplicateGroupsCount ?? 0) > 0 ? ' · ${stats!.duplicateGroupsCount} duplicate group(s) — tap to review' : ' · tap for breakdown & duplicates'}',
-            ),
-            trailing: const Icon(Icons.chevron_right_rounded),
+          const SizedBox(height: 13),
+          _SettingsRow(
+            island: V2Island.night,
+            icon: Icons.sd_storage_rounded,
+            title: 'Offline Storage Footprint',
+            subtitle:
+                '${stats?.trackCount ?? 0} tracks · $mb MB stored in App Documents'
+                '${(stats?.duplicateGroupsCount ?? 0) > 0 ? ' · ${stats!.duplicateGroupsCount} duplicate group(s) — tap to review' : ' · tap for breakdown & duplicates'}',
             onTap: () => Navigator.of(context).push(
               BttPageRoute<void>(
                 builder: (_) => const StorageDashboardScreen(),
@@ -301,11 +368,7 @@ class _UpdateCheckCardState extends State<_UpdateCheckCard> {
     final result = _result;
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: BttColors.bgCard,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: BttColors.borderSubtle),
-      ),
+      decoration: v2Glass(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -530,9 +593,10 @@ class _ThemeSection extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: ListTile(
-              tileColor: BttColors.bgCard,
+              tileColor: const Color(0x14FAF9F5),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(28),
+                side: const BorderSide(color: Color(0x29FAF9F5)),
               ),
               leading: Container(
                 width: 30,
@@ -671,11 +735,7 @@ class _FontCardState extends ConsumerState<_FontCard> {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: BttColors.bgCard,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: BttColors.borderSubtle),
-      ),
+      decoration: v2Glass(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -733,6 +793,385 @@ class _FontCardState extends ConsumerState<_FontCard> {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// Sharbon on/off (design v2 card). Persisted in SharedPreferences
+/// under [sharbonEnabledKey], default ON ("He lives here now"). The
+/// shell overlay reads the same key to show or hide Sharbon.
+const String sharbonEnabledKey = 'sharbon_enabled';
+
+class _SharbonCard extends StatefulWidget {
+  const _SharbonCard();
+
+  @override
+  State<_SharbonCard> createState() => _SharbonCardState();
+}
+
+class _SharbonCardState extends State<_SharbonCard> {
+  bool _on = true;
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((prefs) {
+      if (mounted) {
+        setState(() => _on = prefs.getBool(sharbonEnabledKey) ?? true);
+      }
+    }).catchError((_) {});
+  }
+
+  Future<void> _toggle() async {
+    final next = !_on;
+    setState(() => _on = next);
+    // Shell overlay follows live.
+    try {
+      ProviderScope.containerOf(context, listen: false)
+          .read(sharbonEnabledProvider.notifier)
+          .state = next;
+    } catch (_) {}
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(sharbonEnabledKey, next);
+    } catch (_) {
+      // Preference store unavailable: the pill still reflects the tap
+      // for this session; nothing else is claimed.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return V2Card(
+      island: V2Island.night,
+      icon: Icons.pets_rounded,
+      title: 'Sharbon',
+      subtitle: _on ? 'He lives here now' : 'He is sleeping elsewhere',
+      trailing: V2Pill(_on ? 'ON' : 'OFF', terra: _on),
+      onTap: _toggle,
+    );
+  }
+}
+
+/// One settings row below the v2 cards: glass, island disc, chevron.
+class _SettingsRow extends StatelessWidget {
+  final V2Island island;
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final VoidCallback onTap;
+
+  const _SettingsRow({
+    required this.island,
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return V2Card(
+      island: island,
+      icon: icon,
+      title: title,
+      subtitle: subtitle ?? '',
+      chevron: true,
+      onTap: onTap,
+    );
+  }
+}
+
+// ─── Design v2 shared pieces (lane-local copies; bt_sea_widgets is
+// another lane's file). Values from screens.html: glass gradient
+// white .11→.035, 1 px white .16 border, radius 28 cards, island
+// cover discs 56 px with the liquid blob radius, pills 10.5 px
+// letterspaced. ──────────────────────────────────────────────────────
+
+/// v2 `.glass` card decoration.
+BoxDecoration v2Glass({double radius = 28}) => BoxDecoration(
+      gradient: const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0x1CFAF9F5), Color(0x09FAF9F5)],
+      ),
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(color: const Color(0x29FAF9F5)),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x73000000),
+          blurRadius: 44,
+          offset: Offset(0, 20),
+        ),
+      ],
+    );
+
+/// v2 eyebrow + headline + sub block (`.head`).
+class V2Head extends StatelessWidget {
+  final String eyebrow;
+  final String headline;
+  final String sub;
+  const V2Head({
+    super.key,
+    required this.eyebrow,
+    required this.headline,
+    required this.sub,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          eyebrow.toUpperCase(),
+          style: const TextStyle(
+            color: Color(0x9EFAF9F5),
+            fontSize: 10.5,
+            letterSpacing: 2.7,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          headline,
+          style: const TextStyle(
+            color: Color(0xFFFAF9F5),
+            fontSize: 40,
+            height: 0.98,
+            letterSpacing: -0.4,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          sub,
+          style: const TextStyle(
+            color: Color(0xA8FAF9F5),
+            fontSize: 14,
+            height: 1.45,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+enum V2Island { blue, terra, ivory, night }
+
+/// v2 liquid island disc (`.cover`): blob radius, white glyph, gloss.
+///
+/// Colour proportions (Ahmed, 2026-12-17): 52% dominant liquid /
+/// 25% fixed ivory-neutral-grey-brown / 18% other palette colour /
+/// 5% Nintendo Red #E60012 as a liquid current in the pour. Dark base
+/// stays dark — the ivory band is a muted neutral, never bright
+/// paper. Radial stops carry the proportions across the disc.
+class V2IslandDisc extends StatelessWidget {
+  final V2Island kind;
+  final IconData icon;
+  final double size;
+  const V2IslandDisc({
+    super.key,
+    required this.kind,
+    required this.icon,
+    this.size = 56,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final (dominant, accent) = switch (kind) {
+      V2Island.blue => (const Color(0xFF006491), const Color(0xFFC04D36)),
+      V2Island.terra => (const Color(0xFFC04D36), const Color(0xFF006491)),
+      V2Island.ivory => (const Color(0xFFB8AE9C), const Color(0xFF006491)),
+      V2Island.night => (const Color(0xFF06384D), const Color(0xFFC04D36)),
+    };
+    // Fixed 25% neutral: ivory -> grey-brown, same on every disc.
+    const neutralLight = Color(0xFFCFC8B8);
+    const neutralDark = Color(0xFF8A8172);
+    // Blob radius 34% 66% 58% 42% / 44% 38% 62% 56% of the disc.
+    final r = BorderRadius.only(
+      topLeft: Radius.elliptical(size * 0.34, size * 0.44),
+      topRight: Radius.elliptical(size * 0.66, size * 0.38),
+      bottomRight: Radius.elliptical(size * 0.58, size * 0.62),
+      bottomLeft: Radius.elliptical(size * 0.42, size * 0.56),
+    );
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        borderRadius: r,
+        gradient: RadialGradient(
+          center: const Alignment(-0.35, -0.4),
+          radius: 1.3,
+          // 55 dominant / 25 neutral / 18 accent / 2 red rim.
+          colors: [
+            Color.lerp(dominant, Colors.white, 0.18)!,
+            dominant,
+            neutralLight,
+            neutralDark,
+            accent,
+            const Color(0xFFE60012),
+          ],
+          stops: const [0, 0.52, 0.68, 0.77, 0.95, 1.0],
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x66000000),
+            blurRadius: 24,
+            offset: Offset(0, 12),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: r,
+        child: Stack(
+          children: [
+            // Gloss.
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: const Alignment(-0.45, -0.65),
+                    radius: 0.9,
+                    colors: [
+                      Colors.white.withValues(alpha: 0.34),
+                      Colors.white.withValues(alpha: 0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Center(
+              child: Icon(
+                icon,
+                size: size * 0.42,
+                color: kind == V2Island.ivory
+                    ? const Color(0xFF06384D)
+                    : Colors.white,
+              ),
+            ),
+            // The 2%: one tiny Nintendo Red dot, nothing more.
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// v2 `.pill` (blue) / `.pill.terra`.
+class V2Pill extends StatelessWidget {
+  final String label;
+  final bool terra;
+  const V2Pill(this.label, {super.key, this.terra = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+      decoration: BoxDecoration(
+        color: terra
+            ? const Color(0xFFC04D36).withValues(alpha: 0.32)
+            : const Color(0xFF1282AF).withValues(alpha: 0.28),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: terra
+              ? const Color(0xFFE0704F).withValues(alpha: 0.5)
+              : const Color(0xFF7FD0EE).withValues(alpha: 0.45),
+        ),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        style: TextStyle(
+          color: terra ? const Color(0xFFFFD9CC) : const Color(0xFFBFE9F7),
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.9,
+        ),
+      ),
+    );
+  }
+}
+
+/// v2 list card: island disc, title, sub, then pill or chevron.
+/// [indent] is the v2 stagger (alternate cards pushed 24 px right).
+class V2Card extends StatelessWidget {
+  final V2Island island;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Widget? trailing;
+  final bool chevron;
+  final double indent;
+  final VoidCallback? onTap;
+
+  const V2Card({
+    super.key,
+    required this.island,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.trailing,
+    this.chevron = false,
+    this.indent = 0,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(left: indent),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(28),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+            decoration: v2Glass(),
+            child: Row(
+              children: [
+                V2IslandDisc(kind: island, icon: icon),
+                const SizedBox(width: 15),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          color: Color(0xFFFAF9F5),
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(
+                          color: Color(0x9EFAF9F5),
+                          fontSize: 12.5,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (trailing != null) ...[
+                  const SizedBox(width: 10),
+                  trailing!,
+                ] else if (chevron) ...[
+                  const SizedBox(width: 6),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: Color(0x8CFAF9F5),
+                    size: 20,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

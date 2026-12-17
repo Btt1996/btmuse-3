@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:btmu/app/providers/app_providers.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
 import 'package:btmu/app/widgets/btt_artwork.dart';
-import 'package:btmu/app/widgets/noir_salon.dart';
+import 'package:btmu/app/widgets/bt_sea_widgets.dart';
 import 'package:btmu/data/models/track.dart';
 import 'package:btmu/features/player/full_screen_player.dart';
 import 'package:btmu/features/player/sharbon_cursor.dart';
@@ -35,10 +35,9 @@ class MiniPlayer extends ConsumerWidget {
 
   const MiniPlayer({super.key, this.onPlayerOpened, this.onPlayerClosed});
 
-  /// Same flight shuttle as FullScreenPlayer: renders the artwork without
-  /// any of the sheet's clipping, and morphs the corner radius 10 (mini)
-  /// ↔ 26 (fullscreen) along the flight so the morph reads as one
-  /// continuous shape change.
+  /// Same flight shuttle as FullScreenPlayer: the island flies
+  /// unclipped, so the blob outline itself grows from thumb to
+  /// player cover with no rectangular mask cutting its corners.
   static Widget _artworkFlightShuttle(
     BuildContext flightContext,
     Animation<double> animation,
@@ -47,21 +46,7 @@ class MiniPlayer extends ConsumerWidget {
     BuildContext toHeroContext,
   ) {
     final hero = toHeroContext.widget as Hero;
-    final radius = Tween<double>(
-      begin: flightDirection == HeroFlightDirection.push ? 10.0 : 26.0,
-      end: flightDirection == HeroFlightDirection.push ? 26.0 : 10.0,
-    ).animate(animation);
-    return AnimatedBuilder(
-      animation: radius,
-      builder: (context, child) => Material(
-        type: MaterialType.transparency,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(radius.value),
-          child: child,
-        ),
-      ),
-      child: hero.child,
-    );
+    return Material(type: MaterialType.transparency, child: hero.child);
   }
 
   @override
@@ -104,7 +89,7 @@ class MiniPlayer extends ConsumerWidget {
                 margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: noirGlassDecoration(radius: 22),
+                decoration: btGlassDecoration(radius: 22),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -117,8 +102,7 @@ class MiniPlayer extends ConsumerWidget {
                             artworkPath: track.artworkPath,
                             artworkUrl: track.artworkUrl,
                             seed: track.id,
-                            size: 44,
-                            radius: 10,
+                            size: 48,
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -148,10 +132,10 @@ class MiniPlayer extends ConsumerWidget {
                             ],
                           ),
                         ),
-                        // A small gold disc; folded, the circle's gold
-                        // arc carries the progress and a tap restores
+                        // A small ivory disc; folded, the circle's
+                        // stream arc carries the progress and a tap restores
                         // these controls — never lost silently.
-                        GoldDisc(
+                        BtDisc(
                           size: 42,
                           icon: playing
                               ? Icons.pause_rounded
@@ -209,18 +193,20 @@ class MiniPlayer extends ConsumerWidget {
                                   child: Stack(
                                     children: [
                                       Container(
-                                          height: 3,
+                                          height: 4,
                                           color: BttColors.borderStrong),
                                       FractionallySizedBox(
                                         alignment: Alignment.centerLeft,
                                         widthFactor: progress,
                                         child: Container(
-                                          height: 3,
-                                          decoration: BoxDecoration(
+                                          height: 4,
+                                          decoration: const BoxDecoration(
+                                            // The v2 stream: BT blue
+                                            // flowing into terracotta.
                                             gradient: LinearGradient(colors: [
-                                              BttColors.goldDeep,
-                                              BttColors.goldBright,
-                                              BttColors.gold,
+                                              Color(0xFF1282AF),
+                                              Color(0xFF57B6D9),
+                                              Color(0xFFE0704F),
                                             ]),
                                           ),
                                         ),

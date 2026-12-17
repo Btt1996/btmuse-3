@@ -118,9 +118,9 @@ void main() {
       final sig = themeFor(variant: BttThemeVariant.signature);
       final mono = themeFor(variant: BttThemeVariant.mono);
       final aurora = themeFor(variant: BttThemeVariant.aurora);
-      expect(sig.scaffoldBackgroundColor, tokensFor(BttThemeVariant.signature).bgObsidian);
-      expect(mono.scaffoldBackgroundColor, tokensFor(BttThemeVariant.mono).bgObsidian);
-      expect(aurora.scaffoldBackgroundColor, tokensFor(BttThemeVariant.aurora).bgObsidian);
+      expect(sig.scaffoldBackgroundColor, Colors.transparent); // living sea behind
+      expect(mono.scaffoldBackgroundColor, Colors.transparent);
+      expect(aurora.scaffoldBackgroundColor, Colors.transparent);
       expect(cardRadiusOf(sig), tokensFor(BttThemeVariant.signature).cardRadius);
       expect(cardRadiusOf(mono), tokensFor(BttThemeVariant.mono).cardRadius);
       expect(cardRadiusOf(aurora), tokensFor(BttThemeVariant.aurora).cardRadius);

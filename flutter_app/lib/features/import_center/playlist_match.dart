@@ -80,13 +80,13 @@ PlaylistMatchResult matchPlaylistEntries(
   final missing = <PlaylistMatchEntry>[];
   var duplicates = 0;
   var skipped = 0;
+  final index = LibraryMatcherIndex(libraryTracks);
   for (final entry in entries) {
     if (entry.title.trim().isEmpty) {
       skipped++;
       continue;
     }
-    final track = LibraryMatcher.findInLibrary(
-      libraryTracks,
+    final track = index.find(
       title: entry.title,
       artist: entry.artist,
       sha256: entry.sha256.isEmpty ? null : entry.sha256,

@@ -43,12 +43,16 @@ class LocalDatabase {
   /// Telegram all assume a track is audio. Purely additive (one new
   /// table + two indexes); every existing table and row is untouched,
   /// so a v5 library upgrades without losing anything.
+  /// v7: added `providers` (Btmus 4.0 music provider extension).
+  /// Connected providers persist as extensions + history. Manifest
+  /// JSON only — credentials live in secure storage, never here,
+  /// never in backup. Purely additive.
   /// 3.2 note: `download_tasks` (and its v5 payload migration) stays
   /// in the schema untouched even though the download-queue code was
   /// deleted with the discovery features. An unused table is harmless;
   /// dropping it would need a version bump and a destructive migration
   /// for zero user benefit, and keeping it makes a downgrade safe.
-  static const int schemaVersion = 6;
+  static const int schemaVersion = 7;
 
   Database? _db;
   Directory? _audioDir;
@@ -150,6 +154,7 @@ class LocalDatabase {
         await _createFingerprintTable(db);
         await _createQueueTables(db);
         await _createVideosTable(db);
+        await _createProvidersTable(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -170,9 +175,31 @@ class LocalDatabase {
         if (oldVersion < 6) {
           await _createVideosTable(db);
         }
+        if (oldVersion < 7) {
+          await _createProvidersTable(db);
+        }
       },
     );
     return _db!;
+  }
+
+  static Future<void> _createProvidersTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS providers (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        base_url TEXT NOT NULL,
+        mode TEXT NOT NULL,
+        manifest_json TEXT NOT NULL DEFAULT '{}',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_at_ms INTEGER NOT NULL,
+        last_used_at_ms INTEGER NOT NULL
+      );
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_providers_last_used '
+      'ON providers(last_used_at_ms DESC);',
+    );
   }
 
   static Future<void> _createFingerprintTable(Database db) async {

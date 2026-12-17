@@ -1,8 +1,8 @@
-name: Btmus 3.2 Android Build & APK
+name: Btmus 4.0 Android Build & APK
 
 on:
   push:
-    branches: [ v3.2 ]
+    branches: [ v4.0-manual-only ]
     paths:
       - 'flutter_app/**'
       - '.github/workflows/flutter-android-apk.yml'
@@ -128,15 +128,15 @@ jobs:
           echo "Using aapt: $AAPT"
           "$AAPT" dump badging "$APK" | head -5
           "$AAPT" dump badging "$APK" | grep -q "package: name='com.ahmed.btmu'"
-          "$AAPT" dump badging "$APK" | grep -q "versionName='3.2.0'"
+          "$AAPT" dump badging "$APK" | grep -q "versionName='4.0.0'"
           sha256sum "$APK"
-          cp "$APK" btmu-3.2-android.apk
+          cp "$APK" btmu-4.0-android.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: btmu-3.2-android-apk
-          path: flutter_app/btmu-3.2-android.apk
+          name: btmu-4.0-android.apk
+          path: flutter_app/btmu-4.0-android.apk
           if-no-files-found: error
 
   emulator-render-test:
@@ -149,7 +149,7 @@ jobs:
       - name: Download APK artifact
         uses: actions/download-artifact@v4
         with:
-          name: btmu-3.2-android-apk
+          name: btmu-4.0-android.apk
       - name: Install Pillow
         run: python3 -m pip install --quiet pillow
       - name: Enable KVM
@@ -168,7 +168,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           # Render proof, then over-install proof: same key must never
           # say "App not installed" (SIGNING-STEPS 4.6).
-          script: bash flutter_app/ci/verify_render.sh && adb install -r btmu-3.2-android.apk | tee verify/over-install.txt && grep -q Success verify/over-install.txt
+          script: bash flutter_app/ci/verify_render.sh && adb install -r btmu-4.0-android.apk | tee verify/over-install.txt && grep -q Success verify/over-install.txt
       - name: Upload verification artifacts
         if: always()
         uses: actions/upload-artifact@v4

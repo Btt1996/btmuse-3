@@ -6,6 +6,8 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:btmu/app/btt_motion.dart';
+import 'package:btmu/app/sharbon/cat_painter.dart';
+import 'package:btmu/app/sharbon/cat_vector.dart';
 import 'package:btmu/app/btt_page_route.dart';
 import 'package:btmu/app/providers/app_providers.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
@@ -87,24 +89,6 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
     _artworkAnimations =
         Listenable.merge([_entranceController, _dragController]);
     _entranceController.forward();
-  }
-
-  bool _spritesPrecached = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_spritesPrecached) return;
-    _spritesPrecached = true;
-    // Sharbon's sprites, decoded before they are first needed so the
-    // rest/sleep swap and the walk cycle never pop in late.
-    for (final asset in [
-      'assets/sharbon/cat-rest.png',
-      'assets/sharbon/cat-sleep.png',
-      for (var i = 1; i <= 12; i++) 'assets/sharbon/cat-walk-$i.png',
-    ]) {
-      precacheImage(AssetImage(asset), context);
-    }
   }
 
   @override
@@ -550,51 +534,15 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                   ),
                 ),
                 child: playing
-                    ? _sharbonSprite('assets/sharbon/cat-rest.png', size * 0.40,
+                    ? _VectorSharbon(
+                        mode: 'rest',
+                        width: size * 0.40,
                         key: const ValueKey('rest'))
                     : _sleepingMoon(size, key: const ValueKey('sleep')),
               ),
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  /// A Sharbon sprite from the v2 asset set. If the asset ever fails
-  /// to load the island simply stands alone — no broken-image box.
-  Widget _sharbonSprite(String asset, double width,
-      {Key? key, bool glow = false}) {
-    final sprite = Image.asset(
-      asset,
-      width: width,
-      fit: BoxFit.contain,
-      gaplessPlayback: true,
-      errorBuilder: (_, __, ___) => SizedBox(width: width),
-    );
-    if (!glow) return KeyedSubtree(key: key, child: sprite);
-    // A breath of sea-light behind the black cat, so his silhouette
-    // reads against the dark room the way it does in v2.
-    return KeyedSubtree(
-      key: key,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Container(
-            width: width * 1.05,
-            height: width * 0.72,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: RadialGradient(
-                colors: [
-                  const Color(0xFF57B6D9).withValues(alpha: 0.30),
-                  const Color(0xFF57B6D9).withValues(alpha: 0),
-                ],
-              ),
-            ),
-          ),
-          sprite,
-        ],
       ),
     );
   }
@@ -637,8 +585,7 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
           ),
           Positioned(
             bottom: moon * 0.16,
-            child: _sharbonSprite(
-                'assets/sharbon/cat-sleep.png', islandSize * 0.44),
+            child: _VectorSharbon(mode: 'sleep', width: islandSize * 0.44),
           ),
         ],
       ),
@@ -1295,33 +1242,47 @@ class _StreamDropletThumb extends SliderComponentShape {
   }
 }
 
-/// Sharbon walking the stream: the twelve v2 walk sprites cycled
-/// while the song plays. One small ticker, repaint-isolated; the
-/// widget only exists in the playing state.
-class _WalkingSharbon extends StatefulWidget {
+/// BT Dive vector Charbon in the player (Ahmed 2026-12-18: same
+/// animations as BT Dive). Continuous CatAnimator morphs, no sprites,
+/// no bubble/circle — free over the sea.
+class _VectorSharbon extends StatefulWidget {
+  final String mode;
   final double width;
-  const _WalkingSharbon({required this.width});
-
+  const _VectorSharbon({super.key, required this.mode, required this.width});
   @override
-  State<_WalkingSharbon> createState() => _WalkingSharbonState();
+  State<_VectorSharbon> createState() => _VectorSharbonState();
 }
 
-class _WalkingSharbonState extends State<_WalkingSharbon>
+class _VectorSharbonState extends State<_VectorSharbon>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
+  final CatAnimator _animator = CatAnimator();
+  late final AnimationController _ticker;
+  Duration _last = Duration.zero;
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 840),
-    )..repeat();
+    _animator.freeze(widget.mode);
+    _ticker =
+        AnimationController(vsync: this, duration: const Duration(days: 1))
+          ..addListener(() {
+            final now = _ticker.lastElapsedDuration ?? Duration.zero;
+            final dt = (now - _last).inMicroseconds / 1e6;
+            _last = now;
+            if (dt > 0 && dt < 0.25) _animator.advance(dt);
+          })
+          ..forward();
+  }
+
+  @override
+  void didUpdateWidget(_VectorSharbon old) {
+    super.didUpdateWidget(old);
+    if (old.mode != widget.mode) _animator.setMode(widget.mode);
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _ticker.dispose();
     super.dispose();
   }
 
@@ -1329,36 +1290,21 @@ class _WalkingSharbonState extends State<_WalkingSharbon>
   Widget build(BuildContext context) {
     return RepaintBoundary(
       child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, _) {
-          final frame = (_controller.value * 12).floor() % 12 + 1;
-          return Stack(
-            alignment: Alignment.center,
-            children: [
-              Container(
-                width: widget.width * 1.1,
-                height: widget.width * 0.8,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      const Color(0xFF57B6D9).withValues(alpha: 0.32),
-                      const Color(0xFF57B6D9).withValues(alpha: 0),
-                    ],
-                  ),
-                ),
-              ),
-              Image.asset(
-                'assets/sharbon/cat-walk-$frame.png',
-                width: widget.width,
-                fit: BoxFit.contain,
-                gaplessPlayback: true,
-                errorBuilder: (_, __, ___) => SizedBox(width: widget.width),
-              ),
-            ],
-          );
-        },
+        animation: _ticker,
+        builder: (context, _) => CustomPaint(
+          size: Size(widget.width, widget.width),
+          painter: CatPainter(_animator.current),
+        ),
       ),
     );
   }
+}
+
+/// Sharbon walking the progress stream: Dive 'working' mode.
+class _WalkingSharbon extends StatelessWidget {
+  final double width;
+  const _WalkingSharbon({required this.width});
+  @override
+  Widget build(BuildContext context) =>
+      _VectorSharbon(mode: 'working', width: width);
 }

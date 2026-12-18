@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../../app/sea/living_sea.dart';
+import '../../app/sharbon/sharbon_engine.dart';
+import '../../app/sharbon/sharbon_overlay.dart' show sharbonModSettings;
 import '../../core/networking/safe_url.dart';
 import '../provider/provider_models.dart';
 import '../provider/provider_store.dart';
@@ -14,7 +16,11 @@ import 'mod_store.dart';
 /// registered by a script (Layer B). Actions come from a fixed
 /// vocabulary — mods never inject arbitrary widgets/code into UI.
 class ModScreenDef {
-  const ModScreenDef({required this.id, required this.title, required this.blocks, required this.modId});
+  const ModScreenDef(
+      {required this.id,
+      required this.title,
+      required this.blocks,
+      required this.modId});
   final String id, title, modId;
   final List<Map<String, Object?>> blocks;
 }
@@ -65,6 +71,9 @@ class ModRuntime {
   }) async {
     screens.clear();
     strings.clear();
+    // Charbon mod settings reset every apply: disabling/removing the
+    // mod (or safe mode) returns Sharbon to built-in defaults.
+    sharbonModSettings.value = SharbonModSettings.defaults;
     registeredProviders.clear();
     seaDominantOverrides.clear();
     final applied = <String>[];
@@ -111,14 +120,14 @@ class ModRuntime {
       switch (module.type) {
         case 'theme' || 'sea':
           if (!mod.manifest.permissions.contains('ui.theme')) {
-            throw const ModException('Theme module without ui.theme permission.');
+            throw const ModException(
+                'Theme module without ui.theme permission.');
           }
           final pages = map['pages'] is Map ? map['pages'] as Map : const {};
           var count = 0;
           for (final entry in pages.entries) {
-            final page = SeaPage.values
-                .where((p) => p.name == entry.key)
-                .firstOrNull;
+            final page =
+                SeaPage.values.where((p) => p.name == entry.key).firstOrNull;
             if (page == null || entry.value is! Map) continue;
             final spec = entry.value as Map;
             final dominant = parseColor(spec['dominant']);
@@ -138,7 +147,8 @@ class ModRuntime {
           applied.add('theme:${mod.id} ($count pages)');
         case 'provider' || 'source':
           if (!mod.manifest.permissions.contains('providers.add')) {
-            throw const ModException('Provider module without providers.add permission.');
+            throw const ModException(
+                'Provider module without providers.add permission.');
           }
           final base = Uri.tryParse('${map['baseUrl'] ?? ''}');
           if (base == null || base.host.isEmpty) {
@@ -149,9 +159,11 @@ class ModRuntime {
           } on SafeUrlException catch (e) {
             throw ModException('Provider baseUrl refused: ${e.message}');
           }
-          final manifest = ProviderManifest.tryParse(map['provider'] ?? map, base: base);
+          final manifest =
+              ProviderManifest.tryParse(map['provider'] ?? map, base: base);
           if (manifest == null) {
-            throw const ModException('Provider module is not a Btmus provider manifest.');
+            throw const ModException(
+                'Provider module is not a Btmus provider manifest.');
           }
           if (providerStore != null) {
             final id = 'mod:${mod.id}:${manifest.id}';
@@ -173,34 +185,82 @@ class ModRuntime {
           applied.add('provider:${manifest.name}');
         case 'screen':
           if (!mod.manifest.permissions.contains('ui.screens')) {
-            throw const ModException('Screen module without ui.screens permission.');
+            throw const ModException(
+                'Screen module without ui.screens permission.');
           }
           final blocks = (map['blocks'] as List? ?? const [])
               .whereType<Map>()
               .map((b) => Map<String, Object?>.from(b))
-              .where((b) => const {'hero', 'list', 'row', 'button', 'search', 'text'}
-                  .contains(b['type']))
+              .where((b) => const {
+                    'hero',
+                    'list',
+                    'row',
+                    'button',
+                    'search',
+                    'text'
+                  }.contains(b['type']))
               .toList();
           screens.add(ModScreenDef(
             id: '${map['id'] ?? module.file}',
             title: '${map['title'] ?? mod.manifest.name}',
-            blocks: blocks, modId: mod.id,
+            blocks: blocks,
+            modId: mod.id,
           ));
           applied.add('screen:${map['title'] ?? mod.id}');
         case 'strings':
           if (!mod.manifest.permissions.contains('ui.screens')) {
-            throw const ModException('Strings module without ui.screens permission.');
+            throw const ModException(
+                'Strings module without ui.screens permission.');
           }
           for (final e in map.entries) {
             if (e.value is String) strings[e.key] = e.value as String;
           }
           applied.add('strings:${mod.id}');
+        case 'charbon':
+          if (!mod.manifest.permissions.contains('ui.charbon')) {
+            throw const ModException(
+                'Charbon module without ui.charbon permission.');
+          }
+          sharbonModSettings.value = parseCharbonSettings(map);
+          applied.add('charbon:${mod.id}');
         case 'font':
           notes.add('Font module "${mod.manifest.name}" recorded; '
               'custom font loading uses Settings font import.');
           applied.add('font:${mod.id}');
       }
     }
+  }
+
+  /// Validates/clamps a declarative charbon module:
+  /// {"sizeScale":1.2,"playFrequency":2,"weights":{"roll":5},
+  ///  "animations":["hang","peek","roll"]}
+  /// Unknown animation names are dropped, numbers clamped, never
+  /// throws on shape — a bad field falls back to its default.
+  static SharbonModSettings parseCharbonSettings(Map<String, Object?> map) {
+    double num_(Object? v, double fallback, double lo, double hi) =>
+        v is num ? v.toDouble().clamp(lo, hi) : fallback;
+    final weights = <String, int>{};
+    if (map['weights'] is Map) {
+      for (final e in (map['weights'] as Map).entries) {
+        if (SharbonModSettings.knownAnimations.contains(e.key) &&
+            e.value is num) {
+          weights['${e.key}'] = (e.value as num).round().clamp(0, 20);
+        }
+      }
+    }
+    Set<String>? animations;
+    if (map['animations'] is List) {
+      animations = (map['animations'] as List)
+          .whereType<String>()
+          .where(SharbonModSettings.knownAnimations.contains)
+          .toSet();
+    }
+    return SharbonModSettings(
+      sizeScale: num_(map['sizeScale'], 1, 0.6, 1.6),
+      playFrequency: num_(map['playFrequency'], 1, 0.25, 4),
+      weights: weights,
+      animations: animations,
+    );
   }
 
   /// Runs one Layer B hook with isolation + intent execution.
@@ -212,9 +272,8 @@ class ModRuntime {
     Future<void> Function(Uri, Map<String, Object?>)? onDownload,
     bool forceMini = false,
   }) async {
-    final script = mod.manifest.scripts
-        .where((s) => s.hooks.contains(hook))
-        .firstOrNull;
+    final script =
+        mod.manifest.scripts.where((s) => s.hooks.contains(hook)).firstOrNull;
     if (script == null) throw ModException('Mod has no "$hook" hook.');
     final source = await store.readModFile(mod, script.entry);
     if (source == null) throw ModException('Script missing: ${script.entry}');
@@ -227,7 +286,10 @@ class ModRuntime {
     );
     try {
       final result = await ModScriptEngine.run(
-        source: source, hook: hook, input: input, host: host,
+        source: source,
+        hook: hook,
+        input: input,
+        host: host,
         forceMini: forceMini,
       );
       await host.executeIntents(result.intents);

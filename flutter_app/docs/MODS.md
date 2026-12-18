@@ -48,3 +48,17 @@ Store builds. Btmus ships via GitHub/sideload, where Layer B runs.
 A full Btmus fork is a new app: build and install its IPA/APK.
 
 Examples: `docs/examples/mods/` (theme, provider, scripted import).
+
+## Charbon module (2026-12-18)
+Permission `ui.charbon`, module `{"type":"charbon","file":"charbon.json"}`:
+```json
+{"sizeScale":1.2,"playFrequency":2,
+ "weights":{"roll":5,"hang":1},
+ "animations":["hang","peek","jump","stretch","scratch","pounce",
+               "roll","sitTail","lookAround","shake","happyHop"]}
+```
+`sizeScale` clamps 0.6–1.6, `playFrequency` 0.25–4 (2 = play twice as
+often), weights 0–20, unknown animation names dropped. Omitting
+`animations` enables all. Disabling/removing the mod (or safe mode)
+restores built-in defaults exactly. Charbon's silhouette is the brand
+cat — mods tune behaviour, they do not redraw him.

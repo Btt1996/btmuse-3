@@ -94,7 +94,39 @@ class CoverCandidate {
 
 /// A keyless cover provider.
 abstract class CoverSource {
+  String get name;
   Future<List<CoverCandidate>> search(CoverQuery query);
+}
+
+class CoverSearchResult {
+  const CoverSearchResult(this.candidates, {this.failedSources = const []});
+  final List<CoverCandidate> candidates;
+  final List<String> failedSources;
+}
+
+/// Loose variants first; unknown artist dropped; 'Artist - Title'
+/// packed into title split. Strict quoted queries returned zero
+/// live for Arabic/transliterated titles (2026-12-18).
+List<({String title, String artist})> coverQueryVariants(CoverQuery q) {
+  var artist = CoverSearchService.cleanForSearch(q.artist);
+  var rawTitle = q.title;
+  if (artist.isEmpty && rawTitle.contains(' - ')) {
+    final parts = rawTitle.split(' - ');
+    if (parts.length == 2) {
+      artist = CoverSearchService.cleanForSearch(parts[0]);
+      rawTitle = parts[1];
+    }
+  }
+  final title = CoverSearchService.cleanForSearch(rawTitle);
+  final seen = <String>{};
+  final out = <({String title, String artist})>[];
+  void add(String t, String a) {
+    if (t.isNotEmpty && seen.add('$a|$t')) out.add((title: t, artist: a));
+  }
+
+  add(title, artist);
+  add(title, '');
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -108,6 +140,8 @@ abstract class CoverSource {
 /// (MusicBrainz policy). [sleeper] and [clock] are injectable so
 /// tests can verify the throttle without real waiting.
 class MusicBrainzCoverSource implements CoverSource {
+  @override
+  String get name => 'MusicBrainz';
   MusicBrainzCoverSource({
     SafeFetcher? fetcher,
     CoverFetcher? fetch,
@@ -127,30 +161,29 @@ class MusicBrainzCoverSource implements CoverSource {
   DateTime? _nextAllowedStart;
 
   @override
-  Future<List<CoverCandidate>> search(CoverQuery query) {
-    final title = CoverSearchService.cleanForSearch(query.title);
-    if (title.isEmpty) return Future.value(const []);
-    final artist = CoverSearchService.cleanForSearch(query.artist);
-    final album = CoverSearchService.cleanForSearch(query.album);
-
-    final lucene = StringBuffer('recording:"${_escapeLucene(title)}"');
-    if (artist.isNotEmpty) {
-      lucene.write(' AND artist:"${_escapeLucene(artist)}"');
+  Future<List<CoverCandidate>> search(CoverQuery query) async {
+    Object? lastError;
+    for (final v in coverQueryVariants(query)) {
+      final lucene = StringBuffer('recording:(${_escapeLucene(v.title)})');
+      if (v.artist.isNotEmpty) {
+        lucene.write(' AND artist:(${_escapeLucene(v.artist)})');
+      }
+      final uri = Uri.https('musicbrainz.org', '/ws/2/recording/', {
+        'query': lucene.toString(),
+        'fmt': 'json',
+        'limit': '10',
+      });
+      final task = _queue.then((_) => _throttledFetch(uri));
+      _queue = task.then((_) {}, onError: (_) {});
+      try {
+        final r = await task;
+        if (r.isNotEmpty) return r;
+      } catch (e) {
+        lastError = e;
+      }
     }
-    if (album.isNotEmpty) {
-      lucene.write(' AND release:"${_escapeLucene(album)}"');
-    }
-    final uri = Uri.https('musicbrainz.org', '/ws/2/recording/', {
-      'query': lucene.toString(),
-      'fmt': 'json',
-      'limit': '10',
-    });
-
-    // Serialize through the queue; a failed request must not poison
-    // the chain for later searches.
-    final task = _queue.then((_) => _throttledFetch(uri));
-    _queue = task.then((_) {}, onError: (_) {});
-    return task;
+    if (lastError != null) throw lastError;
+    return const [];
   }
 
   Future<List<CoverCandidate>> _throttledFetch(Uri uri) async {
@@ -253,6 +286,8 @@ String _musicBrainzArtist(Object? credit) {
 /// Deezer public search (no key). Prefers the 500x500 `cover_big`,
 /// matching the Cover Art Archive front-500 size.
 class DeezerCoverSource implements CoverSource {
+  @override
+  String get name => 'Deezer';
   DeezerCoverSource({SafeFetcher? fetcher, CoverFetcher? fetch})
       : _fetch = _resolveFetch(fetcher, fetch);
 
@@ -260,32 +295,106 @@ class DeezerCoverSource implements CoverSource {
 
   @override
   Future<List<CoverCandidate>> search(CoverQuery query) async {
-    final title = CoverSearchService.cleanForSearch(query.title);
-    if (title.isEmpty) return const [];
-    final artist = CoverSearchService.cleanForSearch(query.artist);
-    final album = CoverSearchService.cleanForSearch(query.album);
-
-    final q = StringBuffer();
-    if (artist.isNotEmpty) q.write('artist:"${_stripQuotes(artist)}" ');
-    q.write('track:"${_stripQuotes(title)}"');
-    if (album.isNotEmpty) q.write(' album:"${_stripQuotes(album)}"');
-
-    final uri = Uri.https('api.deezer.com', '/search', {
-      'q': q.toString(),
-      'limit': '10',
-    });
-    final result = await _fetch(
-      uri,
-      headers: const {
-        'User-Agent': coverUserAgent,
-        'Accept': 'application/json',
-      },
-      maxBytes: 1024 * 1024,
-    );
-    return parseDeezer(utf8.decode(result.bytes));
+    Object? lastError;
+    final queries = <String>{
+      for (final v in coverQueryVariants(query))
+        v.artist.isEmpty ? v.title : '${v.artist} ${v.title}',
+    };
+    for (final q in queries) {
+      final uri = Uri.https('api.deezer.com', '/search', {
+        'q': q,
+        'limit': '10',
+      });
+      try {
+        final result = await _fetch(
+          uri,
+          headers: const {
+            'User-Agent': coverUserAgent,
+            'Accept': 'application/json',
+          },
+          maxBytes: 1024 * 1024,
+        );
+        final r = parseDeezer(utf8.decode(result.bytes));
+        if (r.isNotEmpty) return r;
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    if (lastError != null) throw lastError;
+    return const [];
   }
+}
 
-  static String _stripQuotes(String value) => value.replaceAll('"', '');
+/// iTunes Search keyless fallback.
+class ItunesCoverSource implements CoverSource {
+  @override
+  String get name => 'iTunes';
+  ItunesCoverSource({SafeFetcher? fetcher, CoverFetcher? fetch})
+      : _fetch = _resolveFetch(fetcher, fetch);
+  final CoverFetcher _fetch;
+
+  @override
+  Future<List<CoverCandidate>> search(CoverQuery query) async {
+    Object? lastError;
+    final terms = <String>{
+      for (final v in coverQueryVariants(query))
+        v.artist.isEmpty ? v.title : '${v.artist} ${v.title}',
+    };
+    for (final term in terms) {
+      final uri = Uri.https('itunes.apple.com', '/search', {
+        'term': term,
+        'media': 'music',
+        'entity': 'song',
+        'limit': '10',
+      });
+      try {
+        final result = await _fetch(
+          uri,
+          headers: const {
+            'User-Agent': coverUserAgent,
+            'Accept': 'application/json',
+          },
+          maxBytes: 1024 * 1024,
+        );
+        final r = parseItunes(utf8.decode(result.bytes));
+        if (r.isNotEmpty) return r;
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    if (lastError != null) throw lastError;
+    return const [];
+  }
+}
+
+List<CoverCandidate> parseItunes(String jsonString) {
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(jsonString);
+  } on FormatException {
+    return const [];
+  }
+  if (decoded is! Map) return const [];
+  final results = decoded['results'];
+  if (results is! List) return const [];
+  final out = <CoverCandidate>[];
+  for (final e in results) {
+    if (e is! Map) continue;
+    final title = _asString(e['trackName']);
+    var art = _asString(e['artworkUrl100']);
+    if (title.isEmpty || art.isEmpty) continue;
+    art = art.replaceAll('100x100', '600x600');
+    final ms = e['trackTimeMillis'];
+    out.add(CoverCandidate(
+      title: title,
+      artist: _asString(e['artistName']),
+      album: _asString(e['collectionName']),
+      durationSeconds: ms is num && ms > 0 ? (ms / 1000).round() : null,
+      coverUrl: art,
+      source: 'itunes',
+    ));
+  }
+  return out;
 }
 
 /// Parses a Deezer search JSON body into unscored candidates
@@ -345,8 +454,9 @@ class CoverSearchService {
   })  : _fetch = _resolveFetch(fetcher, fetch),
         _sources = sources ??
             [
-              MusicBrainzCoverSource(fetcher: fetcher, fetch: fetch),
               DeezerCoverSource(fetcher: fetcher, fetch: fetch),
+              ItunesCoverSource(fetcher: fetcher, fetch: fetch),
+              MusicBrainzCoverSource(fetcher: fetcher, fetch: fetch),
             ];
 
   final CoverFetcher _fetch;
@@ -357,12 +467,19 @@ class CoverSearchService {
   /// score descending. A failing source is skipped, not fatal;
   /// if every source fails the result is empty. Candidates are
   /// returned unfiltered — the caller decides the accept threshold.
-  Future<List<CoverCandidate>> search(CoverQuery query) async {
+  Future<List<CoverCandidate>> search(CoverQuery query) async =>
+      (await searchDetailed(query)).candidates;
+
+  Future<CoverSearchResult> searchDetailed(CoverQuery query) async {
+    final failed = <String>[];
     final results = await Future.wait([
       for (final source in _sources)
         source.search(query).then(
               (candidates) => candidates,
-              onError: (_) => const <CoverCandidate>[],
+              onError: (_) {
+                failed.add(source.name);
+                return const <CoverCandidate>[];
+              },
             ),
     ]);
 
@@ -393,10 +510,11 @@ class CoverSearchService {
         if (bySource != 0) return bySource;
         return a.title.compareTo(b.title);
       });
-    return merged;
+    return CoverSearchResult(merged, failedSources: failed);
   }
 
-  static int _sourceRank(String source) => source == 'musicbrainz' ? 0 : 1;
+  static int _sourceRank(String source) =>
+      switch (source) { 'deezer' => 0, 'itunes' => 1, _ => 2 };
 
   /// Downloads [candidate]'s cover through the safe fetcher,
   /// capped at [coverMaxBytes]. The bytes must really be JPEG or
@@ -550,12 +668,31 @@ class CoverSearchService {
     String album = '',
     int? duration,
   }) {
-    var score = 0.0;
-    score += 40 * _similarity(query.title, title);
-    score += 30 * _similarity(query.artist, artist);
-    score += 15 * _similarity(query.album, album);
-    score += _durationScore(query.durationSeconds, duration);
-    return score.round().clamp(0, 100);
+    // Renormalize over evidence present: fixed weights capped exact
+    // matches at 40-55 when artist/album/duration missing, below
+    // the choice threshold forever.
+    final variants = coverQueryVariants(query);
+    final qTitle = variants.isEmpty ? query.title : variants.first.title;
+    final qArtist = variants.isEmpty ? '' : variants.first.artist;
+    var earned = 0.0, available = 0.0;
+    void add(double weight, double sim) {
+      earned += weight * sim;
+      available += weight;
+    }
+
+    add(40, _similarity(qTitle, title));
+    if (qArtist.isNotEmpty) add(30, _similarity(qArtist, artist));
+    if (query.album.trim().isNotEmpty) {
+      add(15, _similarity(query.album, album));
+    }
+    if (query.durationSeconds != null &&
+        query.durationSeconds! > 0 &&
+        duration != null &&
+        duration > 0) {
+      add(15, _durationScore(query.durationSeconds, duration) / 15);
+    }
+    if (available == 0) return 0;
+    return (100 * earned / available).round().clamp(0, 100);
   }
 
   static double _durationScore(int? querySeconds, int? candidateSeconds) {
@@ -657,8 +794,13 @@ class CoverSearchService {
 
   /// Lowercase, fold diacritics, drop punctuation, collapse spaces.
   static String _normalize(String value) {
+    final foldedArabic = value
+        .replaceAll(RegExp(r'[\u064B-\u0652\u0640]'), '')
+        .replaceAll(RegExp(r'[إأآ]'), 'ا')
+        .replaceAll('ة', 'ه')
+        .replaceAll('ى', 'ي');
     final buffer = StringBuffer();
-    for (final char in value.toLowerCase().split('')) {
+    for (final char in foldedArabic.toLowerCase().split('')) {
       final folded = _diacritics[char] ?? char;
       for (final c in folded.split('')) {
         final code = c.codeUnitAt(0);
@@ -724,6 +866,10 @@ class CoverSearchService {
     value = value.replaceAll(RegExp(r'\s+-\s+'), ' ');
     value = value.replaceAll(RegExp(r'^[\s\-–—|·:;,.]+|[\s\-–—|·:;,.]+$'), '');
     value = value.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (value.toLowerCase() == 'unknown artist' ||
+        value.toLowerCase() == 'unknown') {
+      return '';
+    }
     return value;
   }
 }

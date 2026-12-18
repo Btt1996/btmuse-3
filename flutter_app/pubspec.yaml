@@ -1,7 +1,7 @@
 name: btmu
 description: "Btmus 4.0 by Taboubi Ahmed — official BT rebrand. Living sea, Sharbon, your files, Telegram import, playlist match, Connect."
 publish_to: "none"
-version: 4.0.0+35
+version: 4.0.0+36
 
 environment:
   sdk: ">=3.4.0 <4.0.0"

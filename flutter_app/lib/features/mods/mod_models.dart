@@ -8,11 +8,25 @@ import 'dart:convert';
 /// Store builds; Btmus ships GitHub/sideload where Layer B runs. A
 /// full fork needs a new IPA/APK — Btmus says so, never pretends.
 const kModPermissions = {
-  'network', 'library.read', 'downloads', 'providers.add',
-  'ui.screens', 'ui.theme', 'storage', 'player',
+  'network',
+  'library.read',
+  'downloads',
+  'providers.add',
+  'ui.screens',
+  'ui.theme',
+  'storage',
+  'player',
+  'ui.charbon',
 };
 const kModModuleTypes = {
-  'theme', 'provider', 'screen', 'strings', 'sea', 'source', 'font',
+  'theme',
+  'provider',
+  'screen',
+  'strings',
+  'sea',
+  'source',
+  'font',
+  'charbon',
 };
 
 class ModException implements Exception {
@@ -39,10 +53,18 @@ class ModScript {
 
 class ModManifest {
   const ModManifest({
-    required this.id, required this.name, required this.author,
-    required this.version, required this.description, required this.layer,
-    required this.permissions, required this.hosts, required this.modules,
-    required this.scripts, this.minBtmus = '4.0.0', this.maxBtmus,
+    required this.id,
+    required this.name,
+    required this.author,
+    required this.version,
+    required this.description,
+    required this.layer,
+    required this.permissions,
+    required this.hosts,
+    required this.modules,
+    required this.scripts,
+    this.minBtmus = '4.0.0',
+    this.maxBtmus,
   });
   final String id, name, author, version, description, layer;
   final List<String> permissions, hosts;
@@ -53,10 +75,16 @@ class ModManifest {
   bool get scripted => layer == 'AB' || scripts.isNotEmpty;
 
   Map<String, Object?> toJson() => {
-        'btmusMod': 1, 'id': id, 'name': name, 'author': author,
-        'version': version, 'description': description, 'layer': layer,
+        'btmusMod': 1,
+        'id': id,
+        'name': name,
+        'author': author,
+        'version': version,
+        'description': description,
+        'layer': layer,
         'btmus': {'min': minBtmus, 'max': maxBtmus},
-        'permissions': permissions, 'hosts': hosts,
+        'permissions': permissions,
+        'hosts': hosts,
         'modules': modules.map((m) => m.toJson()).toList(),
         'scripts': scripts.map((s) => s.toJson()).toList(),
       };
@@ -72,7 +100,8 @@ class ModManifest {
   }
 
   static ModManifest parse(Object? raw, {String appVersion = '4.0.0'}) {
-    if (raw is! Map) throw const ModException('manifest.json is not an object.');
+    if (raw is! Map)
+      throw const ModException('manifest.json is not an object.');
     if (raw['btmusMod'] != 1) {
       throw const ModException('Not a Btmus mod (btmusMod must be 1).');
     }
@@ -83,9 +112,11 @@ class ModManifest {
       }
       return v.trim();
     }
+
     final id = req('id');
     if (!RegExp(r'^[a-z0-9]+(\.[a-z0-9-]+)+$').hasMatch(id)) {
-      throw const ModException('Mod id must be reverse-DNS, e.g. com.example.mymod.');
+      throw const ModException(
+          'Mod id must be reverse-DNS, e.g. com.example.mymod.');
     }
     final version = req('version');
     if (!RegExp(r'^\d+\.\d+\.\d+$').hasMatch(version)) {
@@ -96,7 +127,8 @@ class ModManifest {
     final max = compat['max'] as String?;
     if (_cmpVer(appVersion, min) < 0 ||
         (max != null && _cmpVer(appVersion, max) > 0)) {
-      throw ModException('This mod needs Btmus $min${max == null ? '+' : '–$max'}; you have $appVersion.');
+      throw ModException(
+          'This mod needs Btmus $min${max == null ? '+' : '–$max'}; you have $appVersion.');
     }
     List<String> strList(String k) =>
         raw[k] is List ? (raw[k] as List).whereType<String>().toList() : [];
@@ -135,7 +167,9 @@ class ModManifest {
       for (final s in raw['scripts'] as List) {
         if (s is! Map) throw const ModException('Bad script entry.');
         final entry = s['entry'] as String? ?? '';
-        if (!entry.endsWith('.js') || entry.contains('..') || entry.startsWith('/')) {
+        if (!entry.endsWith('.js') ||
+            entry.contains('..') ||
+            entry.startsWith('/')) {
           throw ModException('Bad script entry "$entry".');
         }
         scripts.add(ModScript(
@@ -154,10 +188,18 @@ class ModManifest {
       throw const ModException('Mod changes nothing: no modules, no scripts.');
     }
     return ModManifest(
-      id: id, name: req('name'), author: req('author'), version: version,
-      description: raw['description'] as String? ?? '', layer: layer,
-      permissions: perms, hosts: hosts, modules: modules, scripts: scripts,
-      minBtmus: min, maxBtmus: max,
+      id: id,
+      name: req('name'),
+      author: req('author'),
+      version: version,
+      description: raw['description'] as String? ?? '',
+      layer: layer,
+      permissions: perms,
+      hosts: hosts,
+      modules: modules,
+      scripts: scripts,
+      minBtmus: min,
+      maxBtmus: max,
     );
   }
 
@@ -177,9 +219,14 @@ class ModManifest {
 
 class InstalledMod {
   const InstalledMod({
-    required this.manifest, required this.enabled, required this.source,
-    this.commit, required this.installedAtMs, this.previousVersion,
-    this.crashCount = 0, this.fileHashes = const {},
+    required this.manifest,
+    required this.enabled,
+    required this.source,
+    this.commit,
+    required this.installedAtMs,
+    this.previousVersion,
+    this.crashCount = 0,
+    this.fileHashes = const {},
   });
   final ModManifest manifest;
   final bool enabled;
@@ -190,17 +237,26 @@ class InstalledMod {
   final int crashCount;
   final Map<String, String> fileHashes;
   String get id => manifest.id;
-  InstalledMod copyWith({bool? enabled, int? crashCount, String? previousVersion}) =>
+  InstalledMod copyWith(
+          {bool? enabled, int? crashCount, String? previousVersion}) =>
       InstalledMod(
-        manifest: manifest, enabled: enabled ?? this.enabled, source: source,
-        commit: commit, installedAtMs: installedAtMs,
+        manifest: manifest,
+        enabled: enabled ?? this.enabled,
+        source: source,
+        commit: commit,
+        installedAtMs: installedAtMs,
         previousVersion: previousVersion ?? this.previousVersion,
-        crashCount: crashCount ?? this.crashCount, fileHashes: fileHashes,
+        crashCount: crashCount ?? this.crashCount,
+        fileHashes: fileHashes,
       );
   Map<String, Object?> toJson() => {
-        'manifest': manifest.toJson(), 'enabled': enabled, 'source': source,
-        'commit': commit, 'installedAtMs': installedAtMs,
-        'previousVersion': previousVersion, 'crashCount': crashCount,
+        'manifest': manifest.toJson(),
+        'enabled': enabled,
+        'source': source,
+        'commit': commit,
+        'installedAtMs': installedAtMs,
+        'previousVersion': previousVersion,
+        'crashCount': crashCount,
         'fileHashes': fileHashes,
       };
   static InstalledMod fromJson(Map<String, Object?> j) => InstalledMod(
@@ -220,8 +276,11 @@ class InstalledMod {
 /// What the user sees and confirms before anything installs.
 class ModPreview {
   const ModPreview({
-    required this.manifest, required this.source, this.commit,
-    required this.fileCount, required this.totalBytes,
+    required this.manifest,
+    required this.source,
+    this.commit,
+    required this.fileCount,
+    required this.totalBytes,
     required this.files, // path -> bytes, validated, not yet extracted
   });
   final ModManifest manifest;

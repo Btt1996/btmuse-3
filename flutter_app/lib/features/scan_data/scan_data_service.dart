@@ -9,7 +9,7 @@ import '../../data/models/track.dart';
 import '../../data/repositories/library_repository.dart';
 import 'cover_sources.dart';
 
-enum ScanOutcome { embedded, sidecarOnly, notFound, needsChoice }
+enum ScanOutcome { embedded, sidecarOnly, notFound, needsChoice, sourceError }
 
 class ScanResult {
   const ScanResult(this.outcome, {this.candidates = const [], this.message});
@@ -42,24 +42,37 @@ class ScanDataService {
   }
 
   CoverQuery queryFor(Track track) => CoverQuery(
-        title: CoverSearchService.cleanForSearch(track.title),
-        artist: CoverSearchService.cleanForSearch(track.artist),
-        album: CoverSearchService.cleanForSearch(track.album),
+        title: track.title,
+        artist: track.artist,
+        album: track.album,
         durationSeconds: track.durationSeconds,
       );
 
   Future<ScanResult> scan(Track track) async {
-    final candidates = await _search.search(queryFor(track));
-    if (candidates.isEmpty || candidates.first.score < 55) {
-      return const ScanResult(ScanOutcome.notFound,
-          message: 'No confident cover found. Nothing was changed.');
+    final result = await _search.searchDetailed(queryFor(track));
+    final candidates = result.candidates;
+    final plausible = candidates.where((c) => c.score >= 35).take(6).toList();
+    if (plausible.isEmpty) {
+      if (result.failedSources.length >= 2) {
+        return ScanResult(ScanOutcome.sourceError,
+            message:
+                'Cover sources unreachable (${result.failedSources.join(', ')}). '
+                'Check connection and try again. Nothing was changed.');
+      }
+      return ScanResult(ScanOutcome.notFound,
+          message: result.failedSources.isEmpty
+              ? 'No cover found for this song. Nothing was changed.'
+              : 'No cover found (${result.failedSources.join(', ')} unreachable). '
+                  'Try again later. Nothing was changed.');
     }
-    if (candidates.first.score < 80) {
-      return ScanResult(ScanOutcome.needsChoice,
-          candidates: candidates.where((c) => c.score >= 55).take(6).toList(),
-          message: 'Choose the right cover.');
+    final top = plausible.first;
+    final margin =
+        plausible.length < 2 ? 100 : top.score - plausible[1].score;
+    if (top.score >= 85 && margin >= 5) {
+      return applyCandidate(track, top);
     }
-    return applyCandidate(track, candidates.first);
+    return ScanResult(ScanOutcome.needsChoice,
+        candidates: plausible, message: 'Choose the right cover.');
   }
 
   Future<ScanResult> applyCandidate(Track track, CoverCandidate c) async {

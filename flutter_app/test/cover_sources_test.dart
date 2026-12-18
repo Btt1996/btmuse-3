@@ -231,9 +231,8 @@ void main() {
           );
       expect(scoreFor(287), 100); // +3s still full
       expect(scoreFor(281), 100); // -3s still full
-      // +16s: 15 * (1 - 13/27) ≈ 7.8 -> 85 + 8 = 93
       expect(scoreFor(300), inInclusiveRange(92, 94));
-      expect(scoreFor(314), 85); // +30s: duration contributes 0
+      expect(scoreFor(314), 85);
       expect(scoreFor(400), 85);
     });
 
@@ -245,7 +244,7 @@ void main() {
           artist: 'Daft Punk',
           album: 'Discovery',
         ),
-        85,
+        100, // duration unknown: renormalized over known evidence
       );
       const bare = CoverQuery(title: 'Voyager');
       expect(
@@ -256,7 +255,7 @@ void main() {
           album: 'Discovery',
           duration: 284,
         ),
-        40,
+        100, // title-only exact match no longer caps at 40
       );
     });
 
@@ -288,7 +287,6 @@ void main() {
         album: 'Tribute',
         duration: 284,
       );
-      // Title 40 + duration 15, artist/album near 0.
       expect(score, inInclusiveRange(50, 70));
     });
   });
@@ -328,7 +326,7 @@ void main() {
       expect(requests.first.host, 'musicbrainz.org');
       expect(
         requests.first.queryParameters['query'],
-        'recording:"Voyager" AND artist:"Daft Punk"',
+        'recording:(Voyager) AND artist:(Daft Punk)',
       );
       expect(requests.first.queryParameters['fmt'], 'json');
     });
@@ -348,7 +346,7 @@ void main() {
   });
 
   group('DeezerCoverSource', () {
-    test('builds structured query with UA', () async {
+    test('builds loose query with UA', () async {
       Uri? seen;
       String? ua;
       final source = DeezerCoverSource(
@@ -367,7 +365,7 @@ void main() {
       expect(seen!.host, 'api.deezer.com');
       expect(
         seen!.queryParameters['q'],
-        'artist:"Daft Punk" track:"Voyager" album:"Discovery"',
+        'Daft Punk Voyager',
       );
       expect(ua, 'Btmus/4.0 (by Taboubi Ahmed)');
     });
@@ -424,10 +422,10 @@ void main() {
 
       final results = await service.search(query);
       expect(results, hasLength(3));
-      expect(results.first.coverUrl, 'https://img.example/shared.jpg');
+      expect(results.first.coverUrl, 'https://img.example/deezer.jpg');
       expect(results.first.score, 100);
-      expect(results.first.source, 'musicbrainz');
-      expect(results[1].coverUrl, 'https://img.example/deezer.jpg');
+      expect(results[1].coverUrl, 'https://img.example/shared.jpg');
+      expect(results[1].source, 'musicbrainz');
       expect(results.last.coverUrl, 'https://img.example/other.jpg');
       final scores = results.map((c) => c.score).toList();
       expect(scores, orderedEquals([...scores]..sort((a, b) => b - a)));
@@ -448,6 +446,43 @@ void main() {
       ]);
       final results = await service.search(const CoverQuery(title: 'Voyager'));
       expect(results, hasLength(1));
+    });
+  });
+
+  group('variants + itunes + errors', () {
+    test('unknown artist dropped, packed artist split, arabic fold', () {
+      expect(coverQueryVariants(const CoverQuery(title: 'Tamer - Song', artist: 'Unknown Artist')).first,
+          (title: 'Song', artist: 'Tamer'));
+      expect(CoverSearchService.cleanForSearch('Unknown Artist'), '');
+      expect(
+          CoverSearchService.scoreCandidate(
+              const CoverQuery(title: 'أنت عمري', artist: 'Umm Kulthum'),
+              title: 'انت عمري', artist: 'Umm Kulthum'),
+          100);
+    });
+    test('parseItunes upgrades artwork', () {
+      final r = parseItunes('{"results":[{"trackName":"180 Darga","artistName":"Tamer Hosny","collectionName":"X","trackTimeMillis":200000,"artworkUrl100":"https://is1.example/100x100bb.jpg"}]}');
+      expect(r.single.coverUrl, contains('600x600'));
+      expect(r.single.durationSeconds, 200);
+    });
+    test('failed sources reported', () async {
+      final svc = CoverSearchService(sources: [
+        _FakeSource(const [], error: StateError('503')),
+        _FakeSource(const [], error: StateError('down')),
+      ]);
+      final r = await svc.searchDetailed(const CoverQuery(title: 'X'));
+      expect(r.candidates, isEmpty);
+      expect(r.failedSources, hasLength(2));
+    });
+    test('deezer loose variant finds arabic after strict zero', () async {
+      final seen = <String>[];
+      final src = DeezerCoverSource(fetch: (uri, {headers = const {}, maxBytes = 0}) async {
+        seen.add(uri.queryParameters['q']!);
+        return _result(seen.length == 1 ? '{"data":[]}' : _deezerFixture, uri);
+      });
+      final r = await src.search(const CoverQuery(title: 'Voyager', artist: 'Daft Punk'));
+      expect(seen, ['Daft Punk Voyager', 'Voyager']);
+      expect(r, isNotEmpty);
     });
   });
 
@@ -534,6 +569,8 @@ void main() {
 
 class _FakeSource implements CoverSource {
   _FakeSource(this.candidates, {this.error});
+  @override
+  String get name => 'Fake';
 
   final List<CoverCandidate> candidates;
   final Object? error;

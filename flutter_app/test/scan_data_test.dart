@@ -40,7 +40,7 @@ class FakeSearch extends CoverSearchService {
   FakeSearch(this.candidates);
   final List<CoverCandidate> candidates;
   @override
-  Future<List<CoverCandidate>> search(CoverQuery q) async => candidates;
+  Future<CoverSearchResult> searchDetailed(CoverQuery q) async => CoverSearchResult(candidates);
   @override
   Future<({Uint8List bytes, String mimeType})> downloadCover(
           CoverCandidate c) async =>
@@ -115,7 +115,7 @@ void main() {
     final before = await f.readAsBytes();
     final svc = ScanDataService(
         library: FakeRepo(),
-        search: FakeSearch([cand(40)]),
+        search: FakeSearch([cand(20)]),
         artworkDir: () async => tmp);
     final r = await svc.scan(track(f.path, 'mp3'));
     expect(r.outcome, ScanOutcome.notFound);

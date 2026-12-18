@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers/app_providers.dart';
+import '../../app/sharbon/sharbon_signals.dart';
 import '../../app/theme/btt_theme.dart';
 import '../../app/widgets/bt_sea_widgets.dart';
 import '../../data/models/track.dart';
@@ -11,7 +12,8 @@ import 'scan_data_service.dart';
 /// Scan data of song sheet: scanning / choose candidate / done /
 /// not found / error. btbg55 glass, Charbon-free surface (he thinks
 /// in the player behind it).
-Future<void> showScanDataSheet(BuildContext context, WidgetRef ref, Track track) {
+Future<void> showScanDataSheet(
+    BuildContext context, WidgetRef ref, Track track) {
   return showModalBottomSheet<void>(
     context: context,
     backgroundColor: Colors.transparent,
@@ -44,6 +46,7 @@ class _ScanDataSheetState extends ConsumerState<ScanDataSheet> {
   }
 
   Future<void> _run() async {
+    sharbonBusyDelta(1);
     try {
       final r = await _service.scan(widget.track);
       if (!mounted) return;
@@ -54,15 +57,18 @@ class _ScanDataSheetState extends ConsumerState<ScanDataSheet> {
           ScanOutcome.embedded || ScanOutcome.sidecarOnly => 'done',
           ScanOutcome.needsChoice => 'choose',
           ScanOutcome.notFound => 'notfound',
+          ScanOutcome.sourceError => 'error',
         };
       });
       if (_state == 'done') ref.invalidate(libraryTracksProvider);
+      sharbonBusyDelta(-1);
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _state = 'error';
         _message = 'Scan failed: $e';
       });
+      sharbonBusyDelta(-1);
     }
   }
 
@@ -79,12 +85,14 @@ class _ScanDataSheetState extends ConsumerState<ScanDataSheet> {
         _message = r.message ?? 'Done.';
       });
       ref.invalidate(libraryTracksProvider);
+      sharbonBusyDelta(-1);
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _state = 'error';
         _message = 'Could not embed: $e';
       });
+      sharbonBusyDelta(-1);
     }
   }
 
@@ -112,7 +120,7 @@ class _ScanDataSheetState extends ConsumerState<ScanDataSheet> {
           ],
           if (_state == 'choose')
             SizedBox(
-              height: 132,
+              height: 150,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: _candidates.length,
@@ -125,7 +133,9 @@ class _ScanDataSheetState extends ConsumerState<ScanDataSheet> {
                       ClipRRect(
                         borderRadius: BorderRadius.circular(18),
                         child: Image.network(c.coverUrl,
-                            width: 96, height: 96, fit: BoxFit.cover,
+                            width: 96,
+                            height: 96,
+                            fit: BoxFit.cover,
                             errorBuilder: (_, __, ___) => Container(
                                 width: 96,
                                 height: 96,
@@ -136,8 +146,11 @@ class _ScanDataSheetState extends ConsumerState<ScanDataSheet> {
                       const SizedBox(height: 6),
                       SizedBox(
                           width: 96,
-                          child: Text(c.album.isEmpty ? c.title : c.album,
-                              maxLines: 1,
+                          child: Text(
+                              c.artist.isEmpty
+                                  ? c.title
+                                  : '${c.title} · ${c.artist}',
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               textAlign: TextAlign.center,
                               style: const TextStyle(fontSize: 11))),

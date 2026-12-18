@@ -12,6 +12,7 @@ import 'package:btmu/app/sea/living_sea.dart';
 import 'package:btmu/app/shell/opening_lockup.dart';
 import 'package:btmu/app/sharbon/sharbon_engine.dart';
 import 'package:btmu/app/sharbon/sharbon_overlay.dart';
+import 'package:btmu/app/sharbon/sharbon_signals.dart';
 import 'package:btmu/core/deep_link.dart';
 import 'package:btmu/data/models/track.dart';
 import 'package:btmu/features/connect/connect_offer_dialog.dart';
@@ -294,21 +295,38 @@ class _AppShellState extends ConsumerState<AppShell>
                     final handler = ref.watch(audioHandlerProvider);
                     return StreamBuilder<PlaybackState>(
                       stream: handler.playbackState,
-                      builder: (context, snap) => SharbonOverlay(
-                        engine: _sharbon,
-                        playing: snap.data?.playing ?? false,
-                        hasTrack: handler.currentTrack != null,
-                        folded: _barAnimation.value < 0.5,
-                        size: 76,
-                        homePoint: const SharbonPoint(0.84, 0.76),
-                        progress: handler.currentTrack == null
-                            ? 0
-                            : btmusPlaybackProgress(
-                                track: handler.currentTrack!,
-                                state: snap.data,
-                                mediaDuration:
-                                    handler.mediaItem.value?.duration,
+                      builder: (context, snap) =>
+                          ValueListenableBuilder<SharbonModSettings>(
+                        valueListenable: sharbonModSettings,
+                        builder: (context, charbon, _) {
+                          _sharbon.applyModSettings(charbon);
+                          return ValueListenableBuilder<int>(
+                            valueListenable: sharbonBusyCount,
+                            builder: (context, busyCount, _) =>
+                                ValueListenableBuilder<int>(
+                              valueListenable: sharbonConnectingCount,
+                              builder: (context, connCount, _) =>
+                                  SharbonOverlay(
+                                busy: busyCount > 0,
+                                connecting: connCount > 0,
+                                engine: _sharbon,
+                                playing: snap.data?.playing ?? false,
+                                hasTrack: handler.currentTrack != null,
+                                folded: _barAnimation.value < 0.5,
+                                size: 76 * charbon.sizeScale,
+                                homePoint: const SharbonPoint(0.84, 0.76),
+                                progress: handler.currentTrack == null
+                                    ? 0
+                                    : btmusPlaybackProgress(
+                                        track: handler.currentTrack!,
+                                        state: snap.data,
+                                        mediaDuration:
+                                            handler.mediaItem.value?.duration,
+                                      ),
                               ),
+                            ),
+                          );
+                        },
                       ),
                     );
                   },

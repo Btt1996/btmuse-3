@@ -44,6 +44,16 @@ enum SharbonState {
   thinking,
   sniffing,
   resting,
+  // In-place animations (2026-12-18): same silhouette, transform-driven
+  // in the overlay. stretchYawn also fires on wake from sleep.
+  stretchYawn,
+  scratch,
+  pounce,
+  roll,
+  sitTail,
+  lookAround,
+  shake,
+  happyHop,
 }
 
 /// Sub-phase inside a state. [steady] for the base states.
@@ -125,7 +135,15 @@ class SharbonSnapshot {
         SharbonState.fingerRun ||
         SharbonState.hangTop ||
         SharbonState.peekBottom ||
-        SharbonState.jumpVoid =>
+        SharbonState.jumpVoid ||
+        SharbonState.stretchYawn ||
+        SharbonState.scratch ||
+        SharbonState.pounce ||
+        SharbonState.roll ||
+        SharbonState.sitTail ||
+        SharbonState.lookAround ||
+        SharbonState.shake ||
+        SharbonState.happyHop =>
           true,
         _ => false,
       };
@@ -199,6 +217,13 @@ class SharbonConfig {
   final int hangWeight;
   final int peekWeight;
   final int jumpWeight;
+  final int stretchWeight;
+  final int scratchWeight;
+  final int pounceWeight;
+  final int rollWeight;
+  final int sitTailWeight;
+  final int lookAroundWeight;
+  final int shakeWeight;
 
   const SharbonConfig({
     this.madStare = const Duration(milliseconds: 600),
@@ -222,7 +247,90 @@ class SharbonConfig {
     this.hangWeight = 3,
     this.peekWeight = 3,
     this.jumpWeight = 2,
+    this.stretchWeight = 2,
+    this.scratchWeight = 2,
+    this.pounceWeight = 2,
+    this.rollWeight = 1,
+    this.sitTailWeight = 2,
+    this.lookAroundWeight = 2,
+    this.shakeWeight = 1,
   });
+
+  /// How long an in-place animation state runs before returning to base.
+  Duration animationDuration(SharbonState state) => switch (state) {
+        SharbonState.stretchYawn => const Duration(milliseconds: 2200),
+        SharbonState.scratch => const Duration(milliseconds: 1800),
+        SharbonState.pounce => const Duration(milliseconds: 1400),
+        SharbonState.roll => const Duration(milliseconds: 1600),
+        SharbonState.sitTail => const Duration(milliseconds: 3200),
+        SharbonState.lookAround => const Duration(milliseconds: 2600),
+        SharbonState.shake => const Duration(milliseconds: 1100),
+        SharbonState.happyHop => const Duration(milliseconds: 1300),
+        _ => Duration.zero,
+      };
+}
+
+/// Declarative Charbon settings from an import-settings `charbon` mod
+/// module. Defaults = built-in behaviour; disabling the mod reapplies
+/// [SharbonModSettings.defaults], so nothing sticks.
+class SharbonModSettings {
+  /// Cat size multiplier, clamped 0.6–1.6 by the mod runtime.
+  final double sizeScale;
+
+  /// Random-play frequency multiplier, clamped 0.25–4. 2 = twice as
+  /// often (delay halved), 0.5 = half as often.
+  final double playFrequency;
+
+  /// Behaviour weight overrides by animation name (hang, peek, jump,
+  /// stretch, scratch, pounce, roll, sitTail, lookAround, shake).
+  final Map<String, int> weights;
+
+  /// Enabled animation names; null = all enabled.
+  final Set<String>? animations;
+
+  const SharbonModSettings({
+    this.sizeScale = 1,
+    this.playFrequency = 1,
+    this.weights = const {},
+    this.animations,
+  });
+
+  static const SharbonModSettings defaults = SharbonModSettings();
+
+  static const Set<String> knownAnimations = {
+    'hang',
+    'peek',
+    'jump',
+    'stretch',
+    'scratch',
+    'pounce',
+    'roll',
+    'sitTail',
+    'lookAround',
+    'shake',
+    'happyHop',
+  };
+
+  bool animationEnabled(String name) =>
+      animations == null || animations!.contains(name);
+
+  @override
+  bool operator ==(Object other) =>
+      other is SharbonModSettings &&
+      other.sizeScale == sizeScale &&
+      other.playFrequency == playFrequency &&
+      other.weights.length == weights.length &&
+      other.weights.entries.every((e) => weights[e.key] == e.value) &&
+      other.animations?.length == animations?.length &&
+      (animations == null ||
+          animations!.every((a) => other.animations?.contains(a) ?? false));
+
+  @override
+  int get hashCode => Object.hash(
+      sizeScale,
+      playFrequency,
+      Object.hashAll(weights.entries.map((e) => Object.hash(e.key, e.value))),
+      animations == null ? null : Object.hashAll(animations!));
 }
 
 class SharbonEngine {
@@ -265,6 +373,18 @@ class SharbonEngine {
   bool _modalOpen = false;
   bool _typing = false;
   bool _scrollingFast = false;
+
+  SharbonModSettings _modSettings = SharbonModSettings.defaults;
+  SharbonModSettings get modSettings => _modSettings;
+
+  /// Apply import-settings charbon mod settings (or defaults when the
+  /// mod is disabled/removed). Reschedules random play at new cadence.
+  void applyModSettings(SharbonModSettings settings) {
+    if (_disposed || settings == _modSettings) return;
+    _modSettings = settings;
+    _cancelRandomPlayTimer();
+    _maybeScheduleRandomPlay();
+  }
 
   bool _awakeHoldActive = false;
   SharbonState? _lastPlayState;
@@ -364,7 +484,8 @@ class SharbonEngine {
           _state == SharbonState.peekBottom ||
           _state == SharbonState.jumpVoid ||
           _state == SharbonState.fingerRun ||
-          _state == SharbonState.reenter) {
+          _state == SharbonState.reenter ||
+          _isInPlace(_state)) {
         _cancelPhaseTimer();
         _holdAwake();
         _applyBase(force: true);
@@ -412,6 +533,46 @@ class SharbonEngine {
     _startFingerRun(finger ?? _point);
   }
 
+  /// Happy hop, e.g. download complete. No-op while sleeping,
+  /// transient, disabled or reduce-motion.
+  void celebrate() {
+    if (_disposed || !_enabled || _reduceMotion) return;
+    if (snapshot.isTransient || _state == SharbonState.sleeping) return;
+    if (!_modSettings.animationEnabled('happyHop')) return;
+    _startInPlace(SharbonState.happyHop);
+  }
+
+  static bool _isInPlace(SharbonState s) => switch (s) {
+        SharbonState.stretchYawn ||
+        SharbonState.scratch ||
+        SharbonState.pounce ||
+        SharbonState.roll ||
+        SharbonState.sitTail ||
+        SharbonState.lookAround ||
+        SharbonState.shake ||
+        SharbonState.happyHop =>
+          true,
+        _ => false,
+      };
+
+  /// Run an in-place animation where he is, then return to base.
+  void _startInPlace(SharbonState animation) {
+    _cancelRandomPlayTimer();
+    _prePlaySpot = _spot;
+    _prePlayPoint = _point;
+    _state = animation;
+    _phase = SharbonPhase.steady;
+    _fromPoint = null;
+    _emit();
+    _after(config.animationDuration(animation), () {
+      _spot = _prePlaySpot;
+      _point = _prePlayPoint;
+      _state = SharbonState.resting;
+      _phase = SharbonPhase.steady;
+      _applyBase(force: true);
+    });
+  }
+
   void dispose() {
     if (_disposed) return;
     _disposed = true;
@@ -441,9 +602,19 @@ class SharbonEngine {
       _maybeScheduleRandomPlay();
       return;
     }
+    final wasSleeping = _state == SharbonState.sleeping;
     _state = base;
     _phase = SharbonPhase.steady;
     _fromPoint = null;
+    // Wake-up stretch+yawn: leaving sleep for an awake resting base.
+    // Playing/folded/busy skip it — he goes straight to work.
+    if (wasSleeping &&
+        base == SharbonState.resting &&
+        !_reduceMotion &&
+        _modSettings.animationEnabled('stretch')) {
+      _startInPlace(SharbonState.stretchYawn);
+      return;
+    }
     switch (base) {
       case SharbonState.walkProgress:
         _spot = SharbonSpot.progress;
@@ -482,7 +653,8 @@ class SharbonEngine {
         _state == SharbonState.peekBottom ||
         _state == SharbonState.jumpVoid ||
         _state == SharbonState.fingerRun ||
-        _state == SharbonState.reenter) {
+        _state == SharbonState.reenter ||
+        _isInPlace(_state)) {
       _cancelPhaseTimer();
       _state = SharbonState.resting; // placeholder; _applyBase decides
       _phase = SharbonPhase.steady;
@@ -598,7 +770,13 @@ class SharbonEngine {
   void _maybeScheduleRandomPlay() {
     if (_randomPlayTimer?.isActive ?? false) return;
     if (!_playEligible) return;
-    final delay = _randomBetween(config.randomPlayMin, config.randomPlayMax);
+    var delay = _randomBetween(config.randomPlayMin, config.randomPlayMax);
+    final freq = _modSettings.playFrequency;
+    if (freq > 0 && freq != 1) {
+      delay = Duration(
+          milliseconds:
+              (delay.inMilliseconds / freq).round().clamp(5000, 600000));
+    }
     _randomPlayTimer = _timerFactory(delay, _onRandomPlayTimer);
   }
 
@@ -615,12 +793,31 @@ class SharbonEngine {
   }
 
   /// Weighted hang/peek/jump, never the same play twice in a row.
+  int _weight(String name, int fallback) => _modSettings.animationEnabled(name)
+      ? (_modSettings.weights[name] ?? fallback)
+      : 0;
+
   SharbonState _pickPlay() {
     final options = <(SharbonState, int)>[
-      (SharbonState.hangTop, config.hangWeight),
-      (SharbonState.peekBottom, config.peekWeight),
-      (SharbonState.jumpVoid, config.jumpWeight),
+      (SharbonState.hangTop, _weight('hang', config.hangWeight)),
+      (SharbonState.peekBottom, _weight('peek', config.peekWeight)),
+      (SharbonState.jumpVoid, _weight('jump', config.jumpWeight)),
+      // In-place plays only from resting: while walking the progress
+      // stream he keeps walking (hang/peek/jump already interrupt it).
+      if (_state == SharbonState.resting) ...[
+        (SharbonState.stretchYawn, _weight('stretch', config.stretchWeight)),
+        (SharbonState.scratch, _weight('scratch', config.scratchWeight)),
+        (SharbonState.pounce, _weight('pounce', config.pounceWeight)),
+        (SharbonState.roll, _weight('roll', config.rollWeight)),
+        (SharbonState.sitTail, _weight('sitTail', config.sitTailWeight)),
+        (
+          SharbonState.lookAround,
+          _weight('lookAround', config.lookAroundWeight)
+        ),
+        (SharbonState.shake, _weight('shake', config.shakeWeight)),
+      ],
     ]..removeWhere((o) => o.$1 == _lastPlayState || o.$2 <= 0);
+    if (options.isEmpty) return SharbonState.sitTail;
     final total = options.fold<int>(0, (sum, o) => sum + o.$2);
     var roll = _random.nextInt(total);
     for (final (state, weight) in options) {
@@ -641,6 +838,7 @@ class SharbonEngine {
       case SharbonState.jumpVoid:
         _startJumpVoid();
       default:
+        _startInPlace(play);
         break;
     }
   }

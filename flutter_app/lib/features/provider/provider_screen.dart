@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:btmu/app/providers/app_providers.dart';
+import 'package:btmu/app/sharbon/sharbon_signals.dart';
 import 'package:btmu/core/networking/safe_url.dart';
 import 'package:btmu/data/repositories/library_repository.dart';
 import 'package:btmu/features/import_center/import_center_screen.dart'
@@ -63,6 +64,12 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
   final Set<String> _selected = {};
   final Set<String> _approvedHosts = {};
   bool _busy = false;
+  void _setBusy(bool v) {
+    if (_busy == v) return;
+    _busy = v;
+    sharbonBusyDelta(v ? 1 : -1);
+  }
+
   String? _error;
   String? _status;
   ProviderNeedsAuth? _needsAuth;
@@ -85,6 +92,7 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
 
   @override
   void dispose() {
+    _setBusy(false);
     _link.dispose();
     _search.dispose();
     _secondLink.dispose();
@@ -145,7 +153,7 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
     final raw = (rawLink ?? _link.text).trim();
     if (raw.isEmpty) return;
     setState(() {
-      _busy = true;
+      _setBusy(true);
       _error = null;
       _status = null;
     });
@@ -181,12 +189,11 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
     if (pending == null || _auth.text.trim().isEmpty) return;
     setState(() => _busy = true);
     try {
-      final probe = await _service.probe(pending.baseUrl,
-          credential: _auth.text.trim());
+      final probe =
+          await _service.probe(pending.baseUrl, credential: _auth.text.trim());
       if (probe is ProviderDetected) {
         await _activate(probe.manifest, pending.baseUrl,
-            initialItems: probe.initialItems,
-            credential: _auth.text.trim());
+            initialItems: probe.initialItems, credential: _auth.text.trim());
         _auth.clear();
       } else if (mounted) {
         setState(() => _error = 'That credential was not accepted.');
@@ -207,7 +214,7 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
 
   Future<void> _runItems(Future<ProviderItemPage> Function() op) async {
     setState(() {
-      _busy = true;
+      _setBusy(true);
       _error = null;
     });
     try {
@@ -223,8 +230,7 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
       });
       final active = _active;
       if (active != null) {
-        await _store.touch(
-            active.id, DateTime.now().millisecondsSinceEpoch);
+        await _store.touch(active.id, DateTime.now().millisecondsSinceEpoch);
       }
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
@@ -236,8 +242,8 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
   Future<void> _loadFiles() async {
     final active = _active;
     if (active == null) return;
-    await _runItems(() async => _service.files(active,
-        credential: await _store.credential(active.id)));
+    await _runItems(() async =>
+        _service.files(active, credential: await _store.credential(active.id)));
   }
 
   Future<void> _doSearch() async {
@@ -281,7 +287,7 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
     if (active == null || items.isEmpty) return;
     _cancel = SafeCancelToken();
     setState(() {
-      _busy = true;
+      _setBusy(true);
       _error = null;
       _progress = 0;
     });
@@ -301,8 +307,8 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
             cancelToken: _cancel,
             onProgress: (received, total) {
               if (mounted && total != null && total > 0) {
-                setState(() => _progress =
-                    (done + received / total) / items.length);
+                setState(
+                    () => _progress = (done + received / total) / items.length);
               }
             },
           );
@@ -351,7 +357,7 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
     } finally {
       if (mounted) {
         setState(() {
-          _busy = false;
+          _setBusy(false);
           _progress = null;
         });
       }
@@ -431,8 +437,7 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
                 const SizedBox(height: 6),
                 const Text('How should Btmus use this link?',
                     style: TextStyle(
-                        color: Color(0xFFFAF9F5),
-                        fontWeight: FontWeight.w700)),
+                        color: Color(0xFFFAF9F5), fontWeight: FontWeight.w700)),
                 const SizedBox(height: 10),
                 Wrap(spacing: 8, children: [
                   OutlinedButton(
@@ -450,8 +455,7 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
           ],
           if (_error != null) ...[
             const SizedBox(height: 12),
-            Text(_error!,
-                style: const TextStyle(color: Color(0xFFFFD9CC))),
+            Text(_error!, style: const TextStyle(color: Color(0xFFFFD9CC))),
           ],
           if (_status != null) ...[
             const SizedBox(height: 12),
@@ -525,8 +529,7 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
                         controller: _secondLink,
                         keyboardType: TextInputType.url,
                         style: const TextStyle(color: Color(0xFFFAF9F5)),
-                        decoration:
-                            _input('Second link', 'https://…/playlist'),
+                        decoration: _input('Second link', 'https://…/playlist'),
                         onSubmitted: (_) => _doResolve(),
                       ),
                     ),
@@ -545,13 +548,10 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
               ),
             if (_items.isNotEmpty) ...[
               const SizedBox(height: 16),
-              Row(children: [
-                Expanded(
-                  child: Text('${_items.length} file(s)',
-                      style: const TextStyle(
-                          color: Color(0xFFFAF9F5),
-                          fontWeight: FontWeight.w700)),
-                ),
+              Text('${_items.length} file(s)',
+                  style: const TextStyle(
+                      color: Color(0xFFFAF9F5), fontWeight: FontWeight.w700)),
+              Wrap(alignment: WrapAlignment.end, children: [
                 TextButton(
                   onPressed: _busy || _selected.isEmpty
                       ? null
@@ -576,8 +576,10 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
                     fontSize: 16,
                     fontWeight: FontWeight.w700)),
             const SizedBox(height: 6),
-            const Text('Tap to reconnect. Connected providers stay '
-                'available across Btmus.', style: _subStyle),
+            const Text(
+                'Tap to reconnect. Connected providers stay '
+                'available across Btmus.',
+                style: _subStyle),
             const SizedBox(height: 12),
             for (final p in _history) _historyRow(p),
           ],
@@ -634,8 +636,7 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                        color: Color(0xFFFAF9F5),
-                        fontWeight: FontWeight.w700)),
+                        color: Color(0xFFFAF9F5), fontWeight: FontWeight.w700)),
                 Text(
                   [
                     if (item.artist.isNotEmpty) item.artist,
@@ -649,8 +650,7 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
             ),
           ),
           IconButton(
-            icon: const Icon(Icons.download_rounded,
-                color: Color(0xFFBFE9F7)),
+            icon: const Icon(Icons.download_rounded, color: Color(0xFFBFE9F7)),
             tooltip: 'Download',
             onPressed: _busy ? null : () => _download([item]),
           ),
@@ -682,7 +682,8 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
                         style: const TextStyle(
                             color: Color(0xFFFAF9F5),
                             fontWeight: FontWeight.w700)),
-                    Text('${p.baseUrl} · ${p.mode.wire}'
+                    Text(
+                        '${p.baseUrl} · ${p.mode.wire}'
                         '${p.enabled ? '' : ' · off'}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

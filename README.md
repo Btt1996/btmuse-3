@@ -1,3 +1,5 @@
+<p align="center"><img src="https://raw.githubusercontent.com/Btt1996/bt-design/main/assets/icons/btmus-deep-sea.svg" alt="Btmus icon" width="128" /></p>
+
 # Btmus by Taboubi Ahmed
 
 **Btmus** is a free offline music player for iPhone and Android. No account,

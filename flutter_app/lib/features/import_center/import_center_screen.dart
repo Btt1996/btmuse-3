@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:btmu/app/widgets/scroll_linked_item.dart';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -9,11 +10,12 @@ import 'package:btmu/app/btt_page_route.dart';
 import 'package:btmu/app/platform_copy.dart';
 import 'package:btmu/app/providers/app_providers.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
+import 'package:btmu/features/addons/addons_screen.dart';
 import 'package:btmu/features/connect/connect_screen.dart';
 import 'package:btmu/features/import_center/my_own_video_screen.dart';
+import 'package:btmu/features/import_center/youtube_import_screen.dart';
 import 'package:btmu/features/import_center/playlist_match_screen.dart';
 import 'package:btmu/features/playlist_import/playlist_import_screen.dart';
-import 'package:btmu/features/provider/provider_screen.dart';
 import 'package:btmu/features/telegram/telegram_screen.dart';
 
 /// Import (design v2, 07-import): eyebrow IMPORT, "Music flows in",
@@ -111,7 +113,7 @@ class _ImportCenterScreenState extends ConsumerState<ImportCenterScreen> {
       if (!mounted) return;
       final summary = imported == 1 && !allowMultiple
           ? 'Imported "$lastTitle" (${lastDuration}s${hasArtwork ? ' · cover embedded' : ''}).'
-          : 'Imported $imported of ${files.length} audio file(s)${failures.isNotEmpty ? ' · ${failures.length} skipped' : ''}.';
+          : 'Imported $imported of ${files.length} ${files.length == 1 ? 'audio file' : 'audio files'}${failures.isNotEmpty ? ' · ${failures.length} skipped' : ''}.';
       // Inline status only — a SnackBar used to overlay the player.
       setState(
         () => _lastStatus =
@@ -208,17 +210,19 @@ class _ImportCenterScreenState extends ConsumerState<ImportCenterScreen> {
             ),
           ],
           const SizedBox(height: 26),
-          V2Card(
+          ScrollLinkedItem(
+              child: V2Card(
             island: V2Island.blue,
-            icon: Icons.waves_rounded,
-            title: 'Music provider',
-            subtitle: 'Connect a provider link once — search, files '
-                'or second link, it stays as an extension',
+            icon: Icons.extension_rounded,
+            title: 'Addons',
+            subtitle: 'Each addon is a mini-app — its own form, its own '
+                'output list or file. Add or import more in Settings.',
             chevron: true,
-            onTap: () => _push(const ProviderScreen()),
-          ),
+            onTap: () => _push(const AddonsScreen()),
+          )),
           const SizedBox(height: 13),
-          V2Card(
+          ScrollLinkedItem(
+              child: V2Card(
             island: V2Island.blue,
             icon: Icons.send_rounded,
             title: 'Telegram',
@@ -227,9 +231,21 @@ class _ImportCenterScreenState extends ConsumerState<ImportCenterScreen> {
             trailing: V2Pill(_providerConnected ? 'CONNECTED' : 'CONNECT'),
             indent: 24,
             onTap: () => _push(const TelegramScreen()),
-          ),
+          )),
           const SizedBox(height: 13),
-          V2Card(
+          ScrollLinkedItem(
+              child: V2Card(
+            island: V2Island.terra,
+            icon: Icons.smart_display_rounded,
+            title: 'YouTube',
+            subtitle: 'Put a song, get it — many provider options',
+            chevron: true,
+            indent: 24,
+            onTap: () => _push(const YoutubeImportScreen()),
+          )),
+          const SizedBox(height: 13),
+          ScrollLinkedItem(
+              child: V2Card(
             island: V2Island.terra,
             icon: Icons.waves_rounded,
             title: 'Playlist file or link',
@@ -237,27 +253,30 @@ class _ImportCenterScreenState extends ConsumerState<ImportCenterScreen> {
             chevron: true,
             indent: 24,
             onTap: () => _push(const PlaylistImportScreen()),
-          ),
+          )),
           const SizedBox(height: 13),
-          V2Card(
+          ScrollLinkedItem(
+              child: V2Card(
             island: V2Island.ivory,
             icon: Icons.playlist_add_check_rounded,
             title: 'Playlist match',
             subtitle: 'Match a playlist to songs you already own',
             chevron: true,
             onTap: () => _push(const PlaylistMatchScreen()),
-          ),
+          )),
           const SizedBox(height: 13),
-          V2Card(
+          ScrollLinkedItem(
+              child: V2Card(
             island: V2Island.ivory,
             icon: Icons.folder_open_rounded,
             title: 'Files',
             subtitle: copy.filesRowSubtitle,
             chevron: true,
             onTap: _busyLocal ? null : _chooseFiles,
-          ),
+          )),
           const SizedBox(height: 13),
-          V2Card(
+          ScrollLinkedItem(
+              child: V2Card(
             island: V2Island.night,
             icon: Icons.smart_display_outlined,
             title: 'My own video',
@@ -265,16 +284,17 @@ class _ImportCenterScreenState extends ConsumerState<ImportCenterScreen> {
             chevron: true,
             indent: 24,
             onTap: () => _push(const MyOwnVideoScreen()),
-          ),
+          )),
           const SizedBox(height: 13),
-          V2Card(
+          ScrollLinkedItem(
+              child: V2Card(
             island: V2Island.blue,
             icon: Icons.swap_horiz_rounded,
             title: 'Phone transfer',
             subtitle: 'Music from your other phone, over your own Wi-Fi',
             chevron: true,
             onTap: () => _push(const ConnectScreen()),
-          ),
+          )),
         ],
       ),
     );
@@ -361,7 +381,7 @@ enum V2Island { blue, terra, ivory, night }
 ///
 /// Colour proportions (Ahmed, 2026-12-17): 52% dominant liquid /
 /// 25% fixed ivory-neutral-grey-brown / 18% other palette colour /
-/// 5% Nintendo Red #E60012 as a liquid current in the pour. Dark base
+/// 5% crimson (#8B192E) #8B192E as a liquid current in the pour. Dark base
 /// stays dark — the ivory band is a muted neutral, never bright
 /// paper. Radial stops carry the proportions across the disc.
 class V2IslandDisc extends StatelessWidget {
@@ -378,9 +398,9 @@ class V2IslandDisc extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (dominant, accent) = switch (kind) {
-      V2Island.blue => (const Color(0xFF006491), const Color(0xFFC04D36)),
-      V2Island.terra => (const Color(0xFFC04D36), const Color(0xFF006491)),
-      V2Island.ivory => (const Color(0xFFB8AE9C), const Color(0xFF006491)),
+      V2Island.blue => (const Color(0xFF6D2797), const Color(0xFFC04D36)),
+      V2Island.terra => (const Color(0xFFC04D36), const Color(0xFF6D2797)),
+      V2Island.ivory => (const Color(0xFFB8AE9C), const Color(0xFF6D2797)),
       V2Island.night => (const Color(0xFF06384D), const Color(0xFFC04D36)),
     };
     // Fixed 25% neutral: ivory -> grey-brown, same on every disc.
@@ -408,7 +428,7 @@ class V2IslandDisc extends StatelessWidget {
             neutralLight,
             neutralDark,
             accent,
-            const Color(0xFFE60012),
+            const Color(0xFF8B192E),
           ],
           stops: const [0, 0.52, 0.68, 0.77, 0.95, 1.0],
         ),
@@ -448,7 +468,7 @@ class V2IslandDisc extends StatelessWidget {
                     : Colors.white,
               ),
             ),
-            // The 2%: one tiny Nintendo Red dot, nothing more.
+            // The 2%: one tiny crimson (#8B192E) dot, nothing more.
           ],
         ),
       ),
@@ -469,12 +489,12 @@ class V2Pill extends StatelessWidget {
       decoration: BoxDecoration(
         color: terra
             ? const Color(0xFFC04D36).withValues(alpha: 0.32)
-            : const Color(0xFF1282AF).withValues(alpha: 0.28),
+            : const Color(0xFF9B2D86).withValues(alpha: 0.28),
         borderRadius: BorderRadius.circular(999),
         border: Border.all(
           color: terra
-              ? const Color(0xFFE0704F).withValues(alpha: 0.5)
-              : const Color(0xFF7FD0EE).withValues(alpha: 0.45),
+              ? const Color(0xFFD51240).withValues(alpha: 0.5)
+              : const Color(0xFFFF9BB0).withValues(alpha: 0.45),
         ),
       ),
       child: Text(

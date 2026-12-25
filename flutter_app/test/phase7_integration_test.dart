@@ -51,6 +51,9 @@ class _Lib extends LibraryRepository {
     required String sha256,
     required int fileSizeBytes,
     required String artworkPath,
+    String? title,
+    String? artist,
+    String? album,
   }) async {
     final i = tracks.indexWhere((t) => t.id == trackId);
     if (i >= 0) {
@@ -98,7 +101,8 @@ class _Playlists extends PlaylistRepository {
 
 class _Search extends CoverSearchService {
   @override
-  Future<List<CoverCandidate>> search(CoverQuery q) async => [
+  Future<CoverSearchResult> searchDetailed(CoverQuery q) async =>
+      CoverSearchResult([
         CoverCandidate(
             title: q.title,
             artist: q.artist,
@@ -107,7 +111,7 @@ class _Search extends CoverSearchService {
             coverUrl: 'https://example.com/c.png',
             source: 'test',
             score: 95)
-      ];
+      ]);
   @override
   Future<({Uint8List bytes, String mimeType})> downloadCover(
           CoverCandidate c) async =>

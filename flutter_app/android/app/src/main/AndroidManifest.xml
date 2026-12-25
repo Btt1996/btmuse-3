@@ -15,7 +15,7 @@
     <application
         android:label="Btmus"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher_crimson">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -36,14 +36,14 @@
         </activity>
         <!-- Change icon: exactly one launcher alias is enabled at a
              time (MainActivity itself is not a launcher entry).
-             Default follows system dark via mipmap-night-*;
-             alternates are toggled by MainActivity.kt
-             (btmu/app_icon channel). -->
+             Default is the crimson icon (Ahmed, 2026-12-24 item 11),
+             matching the iOS primary AppIcon artwork; alternates are
+             toggled by MainActivity.kt (btmu/app_icon channel). -->
         <activity-alias
             android:name=".MainActivityDefault"
             android:enabled="true"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/ic_launcher_crimson"
             android:label="Btmus"
             android:targetActivity=".MainActivity">
             <intent-filter>

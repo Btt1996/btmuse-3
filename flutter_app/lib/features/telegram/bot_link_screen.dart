@@ -172,7 +172,7 @@ class _BotLinkImportScreenState extends ConsumerState<BotLinkImportScreen> {
           _entries = [...fresh, ..._entries];
           _status = fresh.isEmpty
               ? 'No new files from the bot.'
-              : 'The bot returned ${fresh.length} file(s).';
+              : 'The bot returned ${fresh.length == 1 ? '1 file' : '${fresh.length} files'}.';
         }
       });
     } catch (e) {
@@ -263,7 +263,7 @@ class _BotLinkImportScreenState extends ConsumerState<BotLinkImportScreen> {
     if (targets.isEmpty) return;
     setState(() {
       _downloadingAll = true;
-      _status = 'Downloading all ${targets.length} file(s)...';
+      _status = 'Downloading all ${targets.length == 1 ? '1 file' : '${targets.length} files'}...';
     });
     final outcomes = <TelegramBatchOutcome>[];
     var cancelled = false;

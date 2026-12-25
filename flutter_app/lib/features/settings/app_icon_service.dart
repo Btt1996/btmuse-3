@@ -33,7 +33,7 @@ class AppIconOption {
 /// The 12 alternate icons: 6 dark + 6 bright, same Btmus mark,
 /// dominant colour from the BT palette (ivory #FAF9F5, deep black
 /// #141413, BT blue #006491, terracotta #C04D36, warm neutral
-/// #E5E1D6, gray brown #9E9688, Nintendo red #E60012).
+/// #E5E1D6, gray brown #9E9688, crimson #8B192E).
 const List<AppIconOption> appIconOptions = [
   // Dark six.
   AppIconOption(

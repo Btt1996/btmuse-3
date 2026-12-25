@@ -2,7 +2,7 @@
 //
 // Composition, top to bottom, exactly as approved: the shell's BT lockup
 // and Sharbon overlay are global (not redrawn here), then the eyebrow
-// "YOUR MUSIC, ALIVE", the big time-aware greeting in btsansfont, one
+// "YOUR MUSIC, ALIVE", the big time-aware greeting in Instrument Serif/Inter, one
 // CONTINUE LISTENING glass card (liquid-island thumb, title, artist,
 // equalizer bars, blue-to-terracotta progress stream), and FLOATING IN
 // YOUR LIBRARY — three island covers at staggered heights with title and
@@ -23,17 +23,20 @@ import 'dart:math' as math;
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:btmu/app/user_name.dart';
 import 'package:btmu/app/btt_page_route.dart';
 import 'package:btmu/app/platform_copy.dart';
 import 'package:btmu/app/providers/app_providers.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
 import 'package:btmu/app/widgets/btt_artwork.dart';
+import 'package:btmu/app/widgets/bt_flow_controls.dart';
 import 'package:btmu/app/widgets/btt_press_scale.dart';
 import 'package:btmu/app/widgets/bt_sea_widgets.dart';
 import 'package:btmu/app/widgets/staggered_entrance.dart';
 import 'package:btmu/core/services/btt_audio_handler.dart';
 import 'package:btmu/data/models/track.dart';
 import 'package:btmu/features/audio_settings/audio_settings_screen.dart';
+import 'package:btmu/features/library/playlist_picker_sheet.dart';
 import 'package:btmu/features/history/playback_history_screen.dart';
 import 'package:btmu/features/player/full_screen_player.dart';
 import 'package:btmu/features/player/mini_player.dart'
@@ -44,10 +47,21 @@ import 'package:btmu/features/videos/videos_screen.dart';
 
 // v2 liquid palette (screens.html). The sea behind the shell already
 // carries these; Home only needs them for the stream and the eq bars.
-const _streamBlue = Color(0xFF1282AF);
-const _streamTerracotta = Color(0xFFE0704F);
-const _eqLight = Color(0xFF7FD0EE);
-const _eqDeep = Color(0xFF006491);
+const _streamBlue = Color(0xFF9B2D86);
+const _streamTerracotta = Color(0xFFD51240);
+const _eqLight = Color(0xFFFF9BB0);
+const _eqDeep = Color(0xFF6D2797);
+
+/// Item 30: crimson plus on every Home song surface (Continue card +
+/// floating islands) — same picker, dedup and honest counts as
+/// Library rows. Home has no song *rows*; these are its song surfaces.
+Future<void> _addHomeTrackToPlaylist(BuildContext context, Track track) async {
+  final result = await showPlaylistPickerSheet(context, tracks: [track]);
+  if (result == null || !context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text(result.summary)),
+  );
+}
 
 /// v2 glass: translucent ivory gradient (11% to 3.5%), hairline ivory
 /// border, deep soft shadow. No blur — the living sea shows through.
@@ -84,14 +98,14 @@ class _Eyebrow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Text(
-      text.toUpperCase(),
+      text,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
             color: BttColors.textPrimary.withValues(alpha: 0.82),
-            fontSize: 10.5,
-            fontWeight: FontWeight.w500,
-            letterSpacing: 2.7,
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.2,
             height: 1.2,
           ),
     );
@@ -111,127 +125,136 @@ class HomeScreen extends ConsumerWidget {
     void goTab(int tab) =>
         ref.read(currentTabIndexProvider.notifier).state = tab;
 
+    // The app theme carries the font, including the user's own.
+    final homeTheme = Theme.of(context);
+
     return SeaBackground(
-      child: SafeArea(
-        bottom: false,
-        child: CustomScrollView(
-          // A swipe always registers, even when the sea is short.
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverPadding(
-              // 24 sides (v2 hero 26 / cards 22), 14 top under the
-              // shell lockup, 196 bottom clear of mini-player + bar.
-              padding: const EdgeInsets.fromLTRB(24, 14, 24, 196),
-              sliver: SliverList(
-                delegate: SliverChildListDelegate([
-                  const _Eyebrow('Your music, alive'),
-                  const SizedBox(height: 10),
-                  const _Greeting(),
-                  const SizedBox(height: 72),
-                  tracksAsync.when(
-                    loading: () => const _QuietCard(
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(vertical: 28),
-                        child: Center(child: CircularProgressIndicator()),
+      child: Theme(
+        data: homeTheme,
+        child: SafeArea(
+          bottom: false,
+          child: CustomScrollView(
+            // A swipe always registers, even when the sea is short.
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverPadding(
+                // 24 sides (v2 hero 26 / cards 22), 14 top under the
+                // shell lockup, 196 bottom clear of mini-player + bar.
+                padding: const EdgeInsets.fromLTRB(24, 14, 24, 196),
+                sliver: SliverList(
+                  delegate: SliverChildListDelegate([
+                    const _Eyebrow('Your music, alive'),
+                    const SizedBox(height: 10),
+                    const _Greeting(),
+                    const SizedBox(height: 28),
+                    tracksAsync.when(
+                      loading: () => const _QuietCard(
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(vertical: 28),
+                          child: Center(child: CircularProgressIndicator()),
+                        ),
                       ),
+                      error: (err, _) => _QuietCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Your library could not be loaded.',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleMedium
+                                  ?.copyWith(fontSize: 17),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              '$err',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodyMedium
+                                  ?.copyWith(
+                                    color: BttColors.textPrimary
+                                        .withValues(alpha: 0.66),
+                                    height: 1.45,
+                                  ),
+                            ),
+                            const SizedBox(height: 16),
+                            _ImportCta(
+                              label: 'Try again',
+                              icon: Icons.refresh_rounded,
+                              onTap: () =>
+                                  ref.invalidate(libraryTracksProvider),
+                            ),
+                          ],
+                        ),
+                      ),
+                      data: (all) => all.isEmpty
+                          ? _EmptySea(
+                              onImport: () => goTab(BttTab.importCenter))
+                          : _Sea(tracks: all, handler: handler),
                     ),
-                    error: (err, _) => _QuietCard(
+                    const SizedBox(height: 40),
+                    const _Eyebrow('More in Btmus'),
+                    const SizedBox(height: 14),
+                    Container(
+                      decoration: _v2Glass(radius: 28),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 18, vertical: 4),
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            'Your library could not be loaded.',
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
-                                ?.copyWith(fontSize: 17),
+                          _MoreRow(
+                            icon: Icons.smart_display_outlined,
+                            title: 'Videos',
+                            subtitle: 'Kept apart from music',
+                            onTap: () => push(const VideosScreen()),
                           ),
-                          const SizedBox(height: 6),
-                          Text(
-                            '$err',
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodyMedium
-                                ?.copyWith(
-                                  color: BttColors.textPrimary
-                                      .withValues(alpha: 0.66),
-                                  height: 1.45,
-                                ),
+                          _MoreRow(
+                            icon: Icons.auto_awesome_outlined,
+                            title: 'Smart Remix',
+                            subtitle: 'Equal-power DJ flow',
+                            onTap: () => push(const SmartRemixScreen()),
                           ),
-                          const SizedBox(height: 16),
-                          _ImportCta(
-                            label: 'Try again',
-                            icon: Icons.refresh_rounded,
-                            onTap: () => ref.invalidate(libraryTracksProvider),
+                          _MoreRow(
+                            icon: Icons.graphic_eq_rounded,
+                            title: 'Extreme Volume & Limiter',
+                            subtitle: '100-300% soft-knee, peak-limited boost',
+                            onTap: () => push(const AudioSettingsScreen()),
+                          ),
+                          _MoreRow(
+                            icon: Icons.history_rounded,
+                            title: 'Listening history',
+                            subtitle: 'What the sea remembers',
+                            onTap: () => push(const PlaybackHistoryScreen()),
+                          ),
+                          _MoreRow(
+                            icon: Icons.tune_rounded,
+                            title: 'Settings',
+                            subtitle: 'Themes, Telegram, backup, storage',
+                            last: true,
+                            onTap: () => push(const SettingsScreen()),
                           ),
                         ],
                       ),
                     ),
-                    data: (all) => all.isEmpty
-                        ? _EmptySea(onImport: () => goTab(BttTab.importCenter))
-                        : _Sea(tracks: all, handler: handler),
-                  ),
-                  const SizedBox(height: 40),
-                  const _Eyebrow('More in Btmus'),
-                  const SizedBox(height: 14),
-                  Container(
-                    decoration: _v2Glass(radius: 28),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
-                    child: Column(
-                      children: [
-                        _MoreRow(
-                          icon: Icons.smart_display_outlined,
-                          title: 'Videos',
-                          subtitle: 'Kept apart from music',
-                          onTap: () => push(const VideosScreen()),
-                        ),
-                        _MoreRow(
-                          icon: Icons.auto_awesome_outlined,
-                          title: 'Smart Remix',
-                          subtitle: 'Equal-power DJ flow',
-                          onTap: () => push(const SmartRemixScreen()),
-                        ),
-                        _MoreRow(
-                          icon: Icons.graphic_eq_rounded,
-                          title: 'Extreme Volume & Limiter',
-                          subtitle: '100-300% soft-knee, peak-limited boost',
-                          onTap: () => push(const AudioSettingsScreen()),
-                        ),
-                        _MoreRow(
-                          icon: Icons.history_rounded,
-                          title: 'Listening history',
-                          subtitle: 'What the sea remembers',
-                          onTap: () => push(const PlaybackHistoryScreen()),
-                        ),
-                        _MoreRow(
-                          icon: Icons.tune_rounded,
-                          title: 'Settings',
-                          subtitle: 'Themes, Telegram, backup, storage',
-                          last: true,
-                          onTap: () => push(const SettingsScreen()),
-                        ),
-                      ],
-                    ),
-                  ),
-                ]),
+                  ]),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// "Good evening, / Ahmed." — time-aware, 44 px btsansfont, scaled down
-/// only when a longer greeting ("Good afternoon,") would wrap.
-class _Greeting extends StatelessWidget {
+class _Greeting extends ConsumerWidget {
   const _Greeting();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Ahmed 2026-12-25: greet the listener by the name they gave on
+    // first use, not always Ahmed. Until it loads / is set, no name.
+    final name = ref.watch(userNameProvider).name;
     final hour = DateTime.now().hour;
     final greeting = hour >= 5 && hour < 12
         ? 'Good morning,'
@@ -244,11 +267,11 @@ class _Greeting extends StatelessWidget {
         fit: BoxFit.scaleDown,
         alignment: Alignment.centerLeft,
         child: Text(
-          '$greeting\nAhmed.',
+          name == null ? greeting.replaceAll(',', '.') : '$greeting\n$name.',
           style: Theme.of(context).textTheme.displayLarge?.copyWith(
-                fontSize: 44,
-                height: 0.98,
-                letterSpacing: -0.4,
+                fontSize: 36,
+                height: 1.08,
+                letterSpacing: -0.8,
                 color: BttColors.textPrimary,
               ),
         ),
@@ -399,16 +422,20 @@ class _ContinueCard extends StatelessWidget {
                 children: [
                   const _Eyebrow('Continue listening'),
                   const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      BttArtwork(
+                  LayoutBuilder(
+                    builder: (_, box) => RepaintBoundary(
+                      child: BttArtwork(
                         artworkPath: track.artworkPath,
                         artworkUrl: track.artworkUrl,
                         seed: track.id,
-                        size: 72,
-                        radius: 27,
+                        size: box.maxWidth,
+                        radius: 22,
                       ),
-                      const SizedBox(width: 15),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -419,7 +446,7 @@ class _ContinueCard extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: theme.titleMedium?.copyWith(
-                                fontSize: 17,
+                                fontSize: 22,
                                 fontWeight: FontWeight.w700,
                                 color: BttColors.textPrimary,
                               ),
@@ -441,7 +468,13 @@ class _ContinueCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 12),
-                      _EqBars(playing: playing),
+                      RepaintBoundary(child: _EqBars(playing: playing)),
+                      const SizedBox(width: 10),
+                      BtFlowPlusButton(
+                        semanticLabel: 'Add ${track.title} to playlist',
+                        onPressed: () =>
+                            _addHomeTrackToPlaylist(context, track),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 16),
@@ -624,25 +657,40 @@ class _Islands extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Container(
-                              decoration: BoxDecoration(
-                                borderRadius:
-                                    BorderRadius.circular(width * 0.38),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Color(0x80000000),
-                                    blurRadius: 38,
-                                    offset: Offset(0, 20),
+                            Stack(
+                              children: [
+                                Container(
+                                  decoration: BoxDecoration(
+                                    borderRadius:
+                                        BorderRadius.circular(width * 0.38),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Color(0x80000000),
+                                        blurRadius: 38,
+                                        offset: Offset(0, 20),
+                                      ),
+                                    ],
                                   ),
-                                ],
-                              ),
-                              child: BttArtwork(
-                                artworkPath: islands[i].artworkPath,
-                                artworkUrl: islands[i].artworkUrl,
-                                seed: islands[i].id,
-                                size: width,
-                                radius: width * 0.38,
-                              ),
+                                  child: BttArtwork(
+                                    artworkPath: islands[i].artworkPath,
+                                    artworkUrl: islands[i].artworkUrl,
+                                    seed: islands[i].id,
+                                    size: width,
+                                    radius: width * 0.38,
+                                  ),
+                                ),
+                                Positioned(
+                                  top: 2,
+                                  right: 2,
+                                  child: BtFlowPlusButton(
+                                    semanticLabel:
+                                        'Add ${islands[i].title} to playlist',
+                                    onPressed: () =>
+                                        _addHomeTrackToPlaylist(
+                                            context, islands[i]),
+                                  ),
+                                ),
+                              ],
                             ),
                             const SizedBox(height: 10),
                             Text(

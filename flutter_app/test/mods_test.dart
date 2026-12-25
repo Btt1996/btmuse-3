@@ -10,7 +10,6 @@ import 'package:btmu/app/sea/living_sea.dart';
 import 'package:btmu/features/mods/mod_models.dart';
 import 'package:btmu/features/mods/mod_package.dart';
 import 'package:btmu/features/mods/mod_runtime.dart';
-import 'package:btmu/features/mods/mod_script.dart';
 import 'package:btmu/features/mods/mod_store.dart';
 import 'package:btmu/features/provider/provider_store.dart';
 
@@ -204,93 +203,51 @@ void main() {
     expect((await providers.list()).single.name, 'Archive');
   });
 
-  ModManifest scriptManifest() => ModManifest.parse(_manifest(
+  // 4.2: flutter_js (the QuickJS engine) was removed. Scripted mods are
+  // rejected at manifest parse with a plain reason; only declarative
+  // (Layer A) mods install.
+  test('scripted mods are rejected in 4.2 (no JS engine)', () {
+    expect(
+      () => ModManifest.parse(_manifest(
         layer: 'AB',
-        permissions: ['library.read', 'downloads', 'network', 'storage', 'ui.screens'],
-        hosts: ['files.example.com'],
         modules: const [],
         scripts: [
           {'entry': 'scripts/main.js', 'hooks': ['onImport']}
         ],
-      ));
-
-  test('Layer B scripted import feature end-to-end (mini engine)', () async {
-    final files = {
-      'manifest.json': jsonEncode(scriptManifest().toJson()),
-      'scripts/main.js': '''
-function onImport(input) {
-  const found = btmus.library.search(input.query);
-  btmus.storage.set('lastQuery', input.query);
-  btmus.downloads.enqueue('https://files.example.com/song.mp3', {title: input.query});
-  btmus.ui.registerScreen('scripted', 'Scripted Import');
-  return {alreadyHave: found.length, queued: true};
-}''',
-    };
-    await store.install(ModPackage.validateZip(_zip(files), source: 's.zip'));
-    final mod = (await store.load()).mods.single;
-    final downloads = <Uri>[];
-    final runtime = ModRuntime(store);
-    final result = await runtime.runHook(
-      mod: mod, hook: 'onImport', input: {'query': 'sea'},
-      librarySnapshot: [
-        {'title': 'Midnight Sea', 'artist': 'Charbon'}
-      ],
-      onDownload: (uri, meta) async => downloads.add(uri),
-      forceMini: true,
+      )),
+      throwsA(isA<ModException>()),
     );
-    expect((result.value as Map)['alreadyHave'], 1);
-    expect(downloads.single.host, 'files.example.com');
-    expect((await store.storageRead(mod.id))['lastQuery'], 'sea');
+    expect(
+      () => ModManifest.parse(_manifest(layer: 'AB', modules: const [])),
+      throwsA(isA<ModException>()),
+    );
+    // Declarative mods still parse.
+    expect(ModManifest.parse(_manifest()).layer, 'A');
   });
 
-  test('Layer B sandbox escapes denied', () async {
-    final host = ModHost(
-      manifest: scriptManifest(),
-      librarySnapshot: const [],
-      storage: {},
-    );
-    Future<Object?> run(String body) => ModScriptEngine.run(
-          source: 'function onImport(input) { $body }',
-          hook: 'onImport', input: const {}, host: host, forceMini: true,
-        );
-    // Undeclared host.
-    expect(
-        () => run("btmus.downloads.enqueue('https://evil.example.com/x.mp3', {});"),
-        throwsA(isA<ModException>()));
-    // LAN host.
-    expect(
-        () => run("btmus.http.get('http://192.168.1.1/admin');"),
-        throwsA(anything));
-    // No filesystem / tokens / eval globals.
-    expect(() => run("return require('fs');"), throwsA(isA<ModException>()));
-    expect(() => run('return process.env;'), throwsA(isA<ModException>()));
-    expect(() => run("return eval('1');"), throwsA(isA<ModException>()));
-    expect(() => run('return btmus.tokens;'), throwsA(isA<ModException>()));
-    // CPU quota: unbounded recursion hits step cap / stack guard.
-    expect(
-        () => ModScriptEngine.run(
-              source: 'function f(n) { return f(n + 1); } '
-                  'function onImport(input) { return f(0); }',
-              hook: 'onImport', input: const {}, host: host, forceMini: true,
-            ),
-        throwsA(anything));
-    // Undeclared permission.
-    final noPerms = ModHost(
-      manifest: ModManifest.parse(_manifest(
-        layer: 'AB', permissions: const [], modules: const [],
-        scripts: [
-          {'entry': 'scripts/main.js', 'hooks': ['onImport']}
+  test('declarative addon module installs through runtime', () async {
+    final files = {
+      'manifest.json': jsonEncode(_manifest(
+        modules: [
+          {'type': 'addon', 'file': 'addon.json'}
         ],
       )),
-      librarySnapshot: const [], storage: {},
-    );
-    expect(
-        () => ModScriptEngine.run(
-              source: 'function onImport(i) { return btmus.library.list(); }',
-              hook: 'onImport', input: const {}, host: noPerms,
-              forceMini: true,
-            ),
-        throwsA(isA<ModException>()));
+      'addon.json': jsonEncode({
+        'btmusAddon': 1,
+        'id': 'my-addon',
+        'name': 'My Addon',
+        'description': 'Test addon',
+        'kind': 'provider',
+        'fields': [
+          {'key': 'link', 'label': 'Link', 'kind': 'url', 'required': true}
+        ],
+      }),
+    };
+    await store.install(ModPackage.validateZip(_zip(files), source: 'a.zip'));
+    final mod = (await store.load()).mods.single;
+    final runtime = ModRuntime(store);
+    final result = await runtime.applyAll(mods: [mod], safeMode: false);
+    expect(result.applied.join(), contains('addon:my-addon'));
   });
 
   test('crash twice auto-disables', () async {

@@ -1,20 +1,24 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:btmu/app/btt_motion.dart';
+import 'package:btmu/app/perf/scroll_activity.dart';
 import 'package:btmu/app/providers/app_providers.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
 import 'package:btmu/app/widgets/folding_nav_bar.dart';
 import 'package:btmu/app/sea/living_sea.dart';
 import 'package:btmu/app/shell/opening_lockup.dart';
+import 'package:btmu/app/user_name.dart';
 import 'package:btmu/app/sharbon/sharbon_engine.dart';
 import 'package:btmu/app/sharbon/sharbon_overlay.dart';
 import 'package:btmu/app/sharbon/sharbon_signals.dart';
 import 'package:btmu/core/deep_link.dart';
 import 'package:btmu/data/models/track.dart';
+import 'package:btmu/data/repositories/library_repository.dart';
 import 'package:btmu/features/connect/connect_offer_dialog.dart';
 import 'package:btmu/features/connect/connect_providers.dart';
 import 'package:btmu/features/home/home_screen.dart';
@@ -55,16 +59,39 @@ class BttMusicApp extends ConsumerWidget {
               BttTab.settings => SeaPage.settings,
               _ => SeaPage.home,
             };
+            // Sea wiring (2026-12-25): cover dominant colour while a
+            // track is loaded, drift only while playing, whole field
+            // inverted by the SYSTEM brightness (pale muted fluid in
+            // light mode — never bright white/paper).
+            final track = ref.watch(currentTrackProvider).value;
+            final playing = ref.watch(isPlayingProvider).value ?? false;
+            final coverColour = ref.watch(coverColourProvider).value;
+            final brightness = MediaQuery.platformBrightnessOf(context);
             return Stack(
               children: [
-                const ColoredBox(color: Color(0xFF0A0A09)),
-                Positioned.fill(child: LivingSea(page: page)),
+                ColoredBox(
+                  color: brightness == Brightness.dark
+                      ? const Color(0xFF0A0A09)
+                      : SeaRecipe.paleBase,
+                ),
+                Positioned.fill(
+                  child: LivingSea(
+                    page: page,
+                    coverColour: coverColour,
+                    hasCurrentTrack: track != null,
+                    playing: playing,
+                    brightness: brightness,
+                  ),
+                ),
                 if (child != null)
                   Padding(
+                    // Clearance for the bigger corner lockup: logo 44 +
+                    // stepped-down signature ends ~62 below the safe top.
                     padding: EdgeInsets.only(
-                        top: MediaQuery.paddingOf(context).top + 40),
+                        top: MediaQuery.paddingOf(context).top + 88),
                     child: child,
                   ),
+                const FirstUseNameOverlay(),
                 const OpeningLockup(),
               ],
             );
@@ -93,15 +120,82 @@ class DeepLinkBootstrap extends ConsumerStatefulWidget {
   ConsumerState<DeepLinkBootstrap> createState() => _DeepLinkBootstrapState();
 }
 
-class _DeepLinkBootstrapState extends ConsumerState<DeepLinkBootstrap> {
+class _DeepLinkBootstrapState extends ConsumerState<DeepLinkBootstrap>
+    with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // Instantiate the bridge (registers the onLink handler) and handle
     // a cold-launch link.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _handleInitialLink();
+      unawaited(_importSharedInbox());
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 4.2: a file shared while Btmus was already open lands in the App
+    // Group inbox when the app comes back to the foreground.
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_importSharedInbox());
+    }
+  }
+
+  /// Imports audio files the Share Extension dropped into the App Group
+  /// inbox (group.com.ahmed.btmu/share_inbox). Each goes through the
+  /// normal LibraryRepository.importFile path (magic bytes, SHA-256
+  /// dedup, artwork). Successfully imported or duplicate files are
+  /// removed from the inbox; failures stay for the next attempt.
+  Future<void> _importSharedInbox() async {
+    try {
+      final bridge = ref.read(nativeBridgeProvider);
+      final paths = await bridge.sharedInboxPaths();
+      if (paths.isEmpty) return;
+      final repo = ref.read(libraryRepositoryProvider);
+      var imported = 0;
+      var handled = 0;
+      for (final path in paths) {
+        final file = File(path);
+        if (!await file.exists()) continue;
+        try {
+          final base = path.split(Platform.pathSeparator).last;
+          final name =
+              base.contains('-') ? base.substring(base.indexOf('-') + 1) : base;
+          final dot = name.lastIndexOf('.');
+          final rawTitle = dot > 0 ? name.substring(0, dot) : name;
+          await repo.importFileIntoLibrary(
+            sourceFile: file,
+            rawTitle: rawTitle,
+            sourceProvider: 'share_extension',
+            deleteSourceAfterCopy: true,
+          );
+          imported++;
+          handled++;
+        } on DuplicateTrackFailure {
+          // Already in the library: drop the shared copy.
+          if (await file.exists()) await file.delete();
+          handled++;
+        } catch (_) {
+          // Unreadable/not audio: leave it, another share can retry.
+        }
+      }
+      if (handled > 0) {
+        ref.invalidate(libraryTracksProvider);
+        if (mounted && imported > 0) {
+          // Quiet: the library updates itself; no snackbar over playback.
+        }
+      }
+    } catch (_) {
+      // App Group / channel unavailable (tests, Android): nothing to do.
+    }
   }
 
   Future<void> _handleInitialLink() async {
@@ -280,7 +374,10 @@ class _AppShellState extends ConsumerState<AppShell>
         body: Stack(
           children: [
             NotificationListener<ScrollNotification>(
-              onNotification: (n) => handleFoldingBarScroll(_folding, n),
+              onNotification: (n) {
+                noteScrollNotification(n);
+                return handleFoldingBarScroll(_folding, n);
+              },
               child: IndexedStack(
                 index: tabIdx,
                 children: _screens,

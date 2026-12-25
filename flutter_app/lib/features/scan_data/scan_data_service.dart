@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -8,13 +9,35 @@ import '../../core/utilities/tag_writer/tag_writer.dart';
 import '../../data/models/track.dart';
 import '../../data/repositories/library_repository.dart';
 import 'cover_sources.dart';
+import 'custom_cover_source.dart';
 
-enum ScanOutcome { embedded, sidecarOnly, notFound, needsChoice, sourceError }
+enum ScanOutcome {
+  embedded,
+  sidecarOnly,
+
+  /// Title/artist/album/genre (+cover) written into the file and DB.
+  metadataSaved,
+
+  /// Format cannot hold tags in-file (e.g. WAV): saved DB-only, which
+  /// still lands in the .btmu backup (songs + track metadata).
+  metadataDbOnly,
+  notFound,
+  needsChoice,
+  sourceError
+}
 
 class ScanResult {
-  const ScanResult(this.outcome, {this.candidates = const [], this.message});
+  const ScanResult(this.outcome,
+      {this.candidates = const [], this.candidate, this.track, this.message});
   final ScanOutcome outcome;
   final List<CoverCandidate> candidates;
+
+  /// The candidate behind a confident/cover-only result, so the sheet
+  /// can offer "save scanned title/artist/album too" afterwards.
+  final CoverCandidate? candidate;
+
+  /// Updated track after a metadata save.
+  final Track? track;
   final String? message;
 }
 
@@ -22,6 +45,10 @@ class ScanResult {
 /// picture stuck inside the song file itself. No separate image is
 /// ever shown in Photos/Downloads; the artwork cache copy exists only
 /// so Btmus islands render instantly.
+///
+/// Metadata (scanned or manual) is only saved on the user's explicit
+/// tap — a confident scan embeds the cover alone and never silently
+/// overwrites title/artist/album/genre.
 class ScanDataService {
   ScanDataService({
     required this.library,
@@ -29,6 +56,23 @@ class ScanDataService {
     Future<Directory> Function()? artworkDir,
   })  : _search = search ?? CoverSearchService(),
         _artworkDir = artworkDir ?? _defaultArtworkDir;
+
+  /// 4.2 (item 7): builds the service with the user's custom cover
+  /// sources (Settings → Cover check custom source) included. Async
+  /// because the custom list lives in SharedPreferences.
+  static Future<ScanDataService> withCustomSources({
+    required LibraryRepository library,
+  }) async {
+    final configs = await CustomCoverSourceStore.load();
+    final custom = [
+      for (final c in configs)
+        if (c.validate() == null) CustomCoverSource(c),
+    ];
+    return ScanDataService(
+      library: library,
+      search: CoverSearchService(customSources: custom),
+    );
+  }
 
   final LibraryRepository library;
   final CoverSearchService _search;
@@ -66,8 +110,7 @@ class ScanDataService {
                   'Try again later. Nothing was changed.');
     }
     final top = plausible.first;
-    final margin =
-        plausible.length < 2 ? 100 : top.score - plausible[1].score;
+    final margin = plausible.length < 2 ? 100 : top.score - plausible[1].score;
     if (top.score >= 85 && margin >= 5) {
       return applyCandidate(track, top);
     }
@@ -75,11 +118,28 @@ class ScanDataService {
         candidates: plausible, message: 'Choose the right cover.');
   }
 
-  Future<ScanResult> applyCandidate(Track track, CoverCandidate c) async {
+  Future<File> _songFile(Track track) async {
     final file = File(track.localFilePath);
     if (!await file.exists()) {
       throw const TagWriterException('Song file is missing on this phone.');
     }
+    return file;
+  }
+
+  Future<String> _cacheArtwork(
+      Track track, List<int> bytes, String mimeType) async {
+    final dir = await _artworkDir();
+    final ext = mimeType.contains('png') ? 'png' : 'jpg';
+    final cache = File(p.join(dir.path, '${track.id}.$ext'));
+    await cache.writeAsBytes(bytes, flush: true);
+    return cache.path;
+  }
+
+  /// Cover only — title/artist/album/genre are NOT overwritten.
+  /// The candidate rides along in the result so the user can still
+  /// choose to save the scanned data afterwards.
+  Future<ScanResult> applyCandidate(Track track, CoverCandidate c) async {
+    final file = await _songFile(track);
     final img = await _search.downloadCover(c);
     final result = await TagWriter.embedCover(
       file: file,
@@ -87,26 +147,128 @@ class ScanDataService {
       image: img.bytes,
       mimeType: img.mimeType,
     );
-    // Artwork cache for instant island rendering.
-    final dir = await _artworkDir();
-    final ext = img.mimeType.contains('png') ? 'png' : 'jpg';
-    final cache = File(p.join(dir.path, '${track.id}.$ext'));
-    await cache.writeAsBytes(img.bytes, flush: true);
+    final artworkPath = await _cacheArtwork(track, img.bytes, img.mimeType);
     final hash = await Sha256Helper.hashFile(file);
     final size = await file.length();
     await library.updateTrackAfterArtworkEmbed(
       trackId: track.id,
       sha256: hash,
       fileSizeBytes: size,
-      artworkPath: cache.path,
+      artworkPath: artworkPath,
     );
     return ScanResult(
       result == TagEmbedResult.embedded
           ? ScanOutcome.embedded
           : ScanOutcome.sidecarOnly,
+      candidate: c,
+      track: track.copyWith(
+          sha256: hash, fileSizeBytes: size, artworkPath: artworkPath),
       message: result == TagEmbedResult.embedded
           ? 'Cover is now inside the song file.'
           : 'This format cannot hold a picture inside the file, so Btmus keeps it with the song.',
+    );
+  }
+
+  /// Saves title/artist/album/genre into BOTH the song file tags
+  /// (MP3 ID3, M4A atoms, FLAC Vorbis, Ogg/Opus comments; atomic
+  /// temp-write + re-parse verify in [TagWriter.writeMetadata]) and
+  /// the DB row — so the .btmu backup (songs + track metadata)
+  /// contains the saved data either way.
+  ///
+  /// With [candidate], its cover is downloaded first and embedded in
+  /// the same write (set [downloadCandidateCover] false when that
+  /// cover was already embedded by [applyCandidate]). Unsupported
+  /// formats (WAV/AAC/unknown) save DB-only and say so in the result;
+  /// the file is left unchanged. Empty [genre] clears it; null keeps
+  /// the track's current genre. Title must not be empty.
+  Future<ScanResult> saveMetadata(
+    Track track, {
+    required String title,
+    required String artist,
+    required String album,
+    String? genre,
+    CoverCandidate? candidate,
+    bool downloadCandidateCover = true,
+  }) async {
+    final cleanTitle = title.trim();
+    if (cleanTitle.isEmpty) {
+      throw const TagWriterException('Title cannot be empty.');
+    }
+    final cleanArtist = artist.trim();
+    final cleanAlbum = album.trim();
+    final cleanGenre = genre == null
+        ? track.genre
+        : (genre.trim().isEmpty ? null : genre.trim());
+
+    final file = await _songFile(track);
+    // Download before touching anything: a failed cover download
+    // changes neither file nor DB.
+    ({Uint8List bytes, String mimeType})? cover;
+    if (candidate != null && downloadCandidateCover) {
+      final img = await _search.downloadCover(candidate);
+      cover = (bytes: img.bytes, mimeType: img.mimeType);
+    }
+
+    final saved = await TagWriter.writeMetadata(
+      file: file,
+      format: track.format,
+      title: cleanTitle,
+      artist: cleanArtist,
+      album: cleanAlbum,
+      genre: cleanGenre ?? '',
+      cover: cover?.bytes,
+      coverMimeType: cover?.mimeType,
+    );
+
+    String? artworkPath;
+    if (cover != null) {
+      artworkPath = await _cacheArtwork(track, cover.bytes, cover.mimeType);
+    }
+    final hash = await Sha256Helper.hashFile(file);
+    final size = await file.length();
+    await library.updateTrackAfterMetadataSave(
+      trackId: track.id,
+      title: cleanTitle,
+      artist: cleanArtist,
+      album: cleanAlbum,
+      genre: cleanGenre,
+      sha256: hash,
+      fileSizeBytes: size,
+      artworkPath: artworkPath,
+    );
+    final updated = Track(
+      id: track.id,
+      title: cleanTitle,
+      artist: cleanArtist,
+      album: cleanAlbum,
+      genre: cleanGenre,
+      durationSeconds: track.durationSeconds,
+      localFilePath: track.localFilePath,
+      artworkPath: artworkPath ?? track.artworkPath,
+      artworkUrl: track.artworkUrl,
+      format: track.format,
+      fileSizeBytes: size,
+      sha256: hash,
+      sourceProvider: track.sourceProvider,
+      telegramFileUniqueId: track.telegramFileUniqueId,
+      isFavorite: track.isFavorite,
+      playCount: track.playCount,
+      lastPlayedAtMs: track.lastPlayedAtMs,
+      addedAtMs: track.addedAtMs,
+      bpm: track.bpm,
+      energyScore: track.energyScore,
+      isAnalysisEstimated: track.isAnalysisEstimated,
+    );
+    return ScanResult(
+      saved.embeddedInFile
+          ? ScanOutcome.metadataSaved
+          : ScanOutcome.metadataDbOnly,
+      candidate: candidate,
+      track: updated,
+      message: saved.embeddedInFile
+          ? 'Saved into the song file and your Btmus library.'
+          : 'This format cannot hold data inside the file, so Btmus saved it '
+              'with the song — it is included in your .btmu backup.',
     );
   }
 

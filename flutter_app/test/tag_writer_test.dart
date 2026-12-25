@@ -802,4 +802,188 @@ void main() {
         .toList();
     expect(leftovers, isEmpty);
   });
+
+  group('writeMetadata (scan/manual save)', () {
+    const tags = SongTags(
+        title: 'أغنية جديدة',
+        artist: 'Real Artist',
+        album: 'Real Album',
+        genre: 'Rock');
+
+    test('mp3: title/artist/album/genre + cover in ID3, audio kept', () async {
+      final file = await writeFile('meta.mp3', audio);
+      final r = await TagWriter.writeMetadata(
+        file: file,
+        format: 'mp3',
+        title: tags.title,
+        artist: tags.artist,
+        album: tags.album,
+        genre: tags.genre,
+        cover: image,
+        coverMimeType: 'image/jpeg',
+      );
+      expect(r.embeddedInFile, isTrue);
+      expect(r.backupPath, isNotNull);
+      expect(File(r.backupPath!).existsSync(), isTrue);
+      final bytes = await file.readAsBytes();
+      expect(TagWriter.extractMetadata(bytes, 'mp3'), tags);
+      expect(TagWriter.extractCover(bytes, 'mp3'), image);
+      expect(endsWithBytes(bytes, audio), isTrue);
+      // Clearing genre removes TCON, other tags stay.
+      await TagWriter.writeMetadata(
+          file: file, format: 'mp3', genre: '', keepBackup: false);
+      final cleared =
+          TagWriter.extractMetadata(await file.readAsBytes(), 'mp3');
+      expect(cleared.genre, isNull);
+      expect(cleared.title, tags.title);
+    });
+
+    test('m4a: ©nam/©ART/©alb/©gen + covr, chunk offset shifted', () async {
+      final ftyp = atom(
+          'ftyp',
+          joinBytes([
+            ascii.encode('M4A '),
+            u32be(0),
+            ascii.encode('M4A '),
+            ascii.encode('mp42'),
+          ]));
+      final moovSize = atom('moov', trakAtom(0)).length;
+      final chunkOffset = ftyp.length + moovSize + 8;
+      final file = await writeFile(
+          'meta.m4a',
+          joinBytes([
+            ftyp,
+            atom('moov', trakAtom(chunkOffset)),
+            atom('mdat', audio),
+          ]));
+      final r = await TagWriter.saveMetadata(
+          file: file,
+          format: 'm4a',
+          tags: tags,
+          image: image,
+          mimeType: 'image/jpeg');
+      expect(r.embeddedInFile, isTrue);
+      final bytes = await file.readAsBytes();
+      expect(TagWriter.extractMetadata(bytes, 'm4a'), tags);
+      expect(TagWriter.extractCover(bytes, 'm4a'), image);
+      final newOffset = readStcoEntry(bytes);
+      expect(bytes.sublist(newOffset, newOffset + audio.length), audio);
+    });
+
+    test('flac: Vorbis TITLE/ARTIST/ALBUM/GENRE + PICTURE', () async {
+      final streamInfo = Uint8List.fromList(List.generate(34, (i) => i + 1));
+      // Vorbis comment block: vendor + entries, little-endian lengths.
+      final comment = BytesBuilder(copy: false);
+      final vendor = ascii.encode('test');
+      comment
+        ..add(u32le(vendor.length))
+        ..add(vendor)
+        ..add(u32le(2));
+      for (final e in ['TITLE=Old', 'COMMENT=keep-me']) {
+        final b = utf8.encode(e);
+        comment
+          ..add(u32le(b.length))
+          ..add(b);
+      }
+      final file = await writeFile(
+          'meta.flac',
+          joinBytes([
+            ascii.encode('fLaC'),
+            flacBlock(0, streamInfo),
+            flacBlock(4, comment.toBytes(), last: true),
+            audio,
+          ]));
+      await TagWriter.saveMetadata(
+          file: file,
+          format: 'flac',
+          tags: tags,
+          image: image2,
+          mimeType: 'image/png');
+      final bytes = await file.readAsBytes();
+      expect(TagWriter.extractMetadata(bytes, 'flac'), tags);
+      expect(TagWriter.extractCover(bytes, 'flac'), image2);
+      expect(containsBytes(bytes, utf8.encode('COMMENT=keep-me')), isTrue);
+      expect(endsWithBytes(bytes, audio), isTrue);
+    });
+
+    test('ogg vorbis + opus: comment tags + picture', () async {
+      final identification = joinBytes([
+        [0x01],
+        ascii.encode('vorbis'),
+        Uint8List(23),
+      ]);
+      final setup = joinBytes([
+        [0x05],
+        ascii.encode('vorbis'),
+        List.generate(40, (i) => (i % 16) + 1),
+      ]);
+      final oggFile = await writeFile(
+          'meta.ogg',
+          joinBytes([
+            oggPage(
+                packets: [identification],
+                granule: 0,
+                sequence: 0,
+                headerType: 0x02),
+            oggPage(packets: [
+              vorbisCommentPacket(['TITLE=Old', 'COMMENT=keep']),
+              setup
+            ], granule: 0, sequence: 1),
+            oggPage(
+                packets: [audio], granule: 1024, sequence: 2, headerType: 0x04),
+          ]));
+      await TagWriter.saveMetadata(
+          file: oggFile,
+          format: 'ogg',
+          tags: tags,
+          image: image,
+          mimeType: 'image/jpeg');
+      var bytes = await oggFile.readAsBytes();
+      expect(TagWriter.extractMetadata(bytes, 'ogg'), tags);
+      expect(TagWriter.extractCover(bytes, 'ogg'), image);
+      expect(parseOgg(bytes).crcsValid, isTrue);
+      expect(containsBytes(bytes, utf8.encode('COMMENT=keep')), isTrue);
+
+      final head = joinBytes([ascii.encode('OpusHead'), Uint8List(11)]);
+      final opusFile = await writeFile(
+          'meta.opus',
+          joinBytes([
+            oggPage(packets: [head], granule: 0, sequence: 0, headerType: 0x02),
+            oggPage(packets: [
+              opusTagsPacket(['TITLE=Old'])
+            ], granule: 0, sequence: 1),
+            oggPage(
+                packets: [audio], granule: 960, sequence: 2, headerType: 0x04),
+          ]));
+      // Tags only, no cover: existing picture entry would be kept.
+      await TagWriter.writeMetadata(
+          file: opusFile,
+          format: 'opus',
+          title: tags.title,
+          artist: tags.artist,
+          album: tags.album,
+          genre: tags.genre);
+      bytes = await opusFile.readAsBytes();
+      expect(TagWriter.extractMetadata(bytes, 'opus'), tags);
+      expect(parseOgg(bytes).crcsValid, isTrue);
+    });
+
+    test('wav: DB-only result, file unchanged', () async {
+      final original = joinBytes([ascii.encode('RIFF'), audio]);
+      final file = await writeFile('meta.wav', original);
+      final r = await TagWriter.writeMetadata(
+          file: file,
+          format: 'wav',
+          title: tags.title,
+          artist: tags.artist,
+          album: tags.album,
+          genre: tags.genre,
+          cover: image,
+          coverMimeType: 'image/jpeg');
+      expect(r.dbOnly, isTrue);
+      expect(r.embeddedInFile, isFalse);
+      expect(await file.readAsBytes(), original);
+      expect(TagWriter.extractMetadata(original, 'wav'), const SongTags());
+    });
+  });
 }

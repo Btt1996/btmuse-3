@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'cat_painter.dart';
 import 'cat_vector.dart';
 import 'sharbon_engine.dart';
+import '../perf/scroll_activity.dart';
 
 /// Live Charbon settings from an enabled import-settings `charbon`
 /// mod. ModRuntime writes this on apply; disabling the mod writes
@@ -110,6 +111,15 @@ class _SharbonOverlayState extends State<SharbonOverlay>
     _subscribe();
     _syncInputs();
     _syncTicker();
+    bttScrollActive.addListener(_onScrollChanged);
+  }
+
+  // 4.2 performance: pause Charbon's ticker while a list is scrolling so
+  // the scroll keeps every frame; he resumes at the same pose after.
+  void _onScrollChanged() {
+    if (!mounted) return;
+    _syncTicker();
+    setState(() {});
   }
 
   @override
@@ -142,6 +152,7 @@ class _SharbonOverlayState extends State<SharbonOverlay>
 
   @override
   void dispose() {
+    bttScrollActive.removeListener(_onScrollChanged);
     unawaited(_subscription?.cancel());
     _ticker.dispose();
     super.dispose();
@@ -182,7 +193,11 @@ class _SharbonOverlayState extends State<SharbonOverlay>
 
   bool get _tickerWanted {
     final s = widget.engine.snapshot;
-    return widget.visible && s.enabled && s.visible && !_reduceMotion;
+    return widget.visible &&
+        s.enabled &&
+        s.visible &&
+        !_reduceMotion &&
+        !bttScrollActive.value;
   }
 
   void _syncTicker() {
@@ -417,9 +432,12 @@ class _SharbonOverlayState extends State<SharbonOverlay>
       duration: _reduceMotion
           ? const Duration(milliseconds: 1)
           : const Duration(milliseconds: 200),
-      child: CustomPaint(
-        size: Size(catW, catH),
-        painter: CatPainter(_cat.current, flip: _flip, rotation: rotation),
+      // Item 45: isolate Charbon's repaints from the sea/UI layers.
+      child: RepaintBoundary(
+        child: CustomPaint(
+          size: Size(catW, catH),
+          painter: CatPainter(_cat.current, flip: _flip, rotation: rotation),
+        ),
       ),
     );
   }

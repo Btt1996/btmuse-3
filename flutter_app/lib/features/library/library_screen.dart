@@ -3,7 +3,7 @@
 //
 // Composition, top to bottom, exactly as approved: the shell's BT lockup
 // and Sharbon overlay are global (not redrawn here), then the eyebrow
-// "LIBRARY · N SONGS OFFLINE" with the true count, the big btsansfont
+// "LIBRARY · N SONGS OFFLINE" with the true count, the big Instrument Serif/Inter
 // headline "Floating islands", the sub "Every song its own liquid
 // island. Yours, on your phone, forever.", and glass rows — island
 // thumb, title, artist · duration, chevron — at the v2 staggered
@@ -14,6 +14,7 @@
 // Wiring kept: search and the All / Favourites / Artists / Albums /
 // Playlists segments live compactly in glass below the headline (v2
 // shows none, so they stay quiet); local-file import and Settings keep
+import 'package:btmu/app/widgets/scroll_linked_item.dart';
 // their buttons beside search; tapping a row plays it in the filtered
 // order, long-press opens the track menu (favourite, edit metadata, add
 // to playlist, delete offline file); a favourite wears a small
@@ -31,8 +32,11 @@ import 'package:btmu/features/scan_data/scan_data_sheet.dart';
 import 'package:btmu/app/platform_copy.dart';
 import 'package:btmu/app/providers/app_providers.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
+import 'package:btmu/app/theme/bt_flow_tokens.dart';
+import 'package:btmu/app/widgets/bt_flow_controls.dart';
 import 'package:btmu/app/widgets/btt_artwork.dart';
 import 'package:btmu/app/widgets/btt_press_scale.dart';
+import 'package:btmu/features/library/playlist_picker_sheet.dart';
 import 'package:btmu/app/widgets/bt_sea_widgets.dart';
 import 'package:btmu/app/widgets/staggered_entrance.dart';
 import 'package:btmu/core/services/btt_audio_handler.dart';
@@ -41,11 +45,11 @@ import 'package:btmu/features/library/metadata_editor_sheet.dart';
 import 'package:btmu/features/playlists/playlists_screen.dart';
 import 'package:btmu/features/settings/settings_screen.dart';
 
-// v2 liquid palette (screens.html).
-const _terra = Color(0xFFE0704F);
-const _terraDeep = Color(0xFFC04D36);
-const _eqLight = Color(0xFF7FD0EE);
-const _eqDeep = Color(0xFF006491);
+// Flow palette (Ahmed, 2026-12-25): crimson is the favourite /
+// selected accent only; the eq mark runs blue current into beige.
+const _terra = BtFlowColors.crimsonBright;
+const _eqLight = BtFlowColors.beige;
+const _eqDeep = BtFlowColors.blueCurrentBright;
 
 /// v2 glass: translucent ivory gradient (11% to 3.5%), hairline ivory
 /// border, deep soft shadow. No blur — the living sea shows through, and
@@ -114,6 +118,42 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   // SnackBar overlaying the player.
   String? _status;
 
+  // Ahmed, 2026-12-25: plus on each song adds that song to a playlist;
+  // Select enters multi-select so many songs can be added together,
+  // not one by one. Selection is by track id and survives search
+  // filtering; leaving the song segments clears it.
+  bool _selecting = false;
+  final Set<String> _selectedIds = {};
+
+  void _exitSelecting() {
+    setState(() {
+      _selecting = false;
+      _selectedIds.clear();
+    });
+  }
+
+  void _toggleSelected(String trackId) {
+    setState(() {
+      if (!_selectedIds.remove(trackId)) _selectedIds.add(trackId);
+    });
+  }
+
+  /// Opens the Flow playlist picker for [tracks] and reports the
+  /// honest result on the inline status line.
+  Future<void> _addToPlaylist(List<Track> tracks) async {
+    if (tracks.isEmpty) return;
+    final result =
+        await showPlaylistPickerSheet(context, tracks: tracks);
+    if (!mounted || result == null) return;
+    setState(() {
+      _status = result.summary;
+      if (tracks.length > 1) {
+        _selecting = false;
+        _selectedIds.clear();
+      }
+    });
+  }
+
   @override
   void dispose() {
     _searchController.dispose();
@@ -161,8 +201,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
 
       if (mounted) {
         final summary = skipped.isEmpty
-            ? 'Imported $importedCount audio file(s) into library.'
-            : 'Imported $importedCount of ${result.files.length} audio file(s) · ${skipped.length} skipped — ${skipped.first}';
+            ? 'Imported ${importedCount == 1 ? '1 audio file' : '$importedCount audio files'} into library.'
+            : 'Imported $importedCount of ${result.files.length} ${result.files.length == 1 ? 'file' : 'files'} · ${skipped.length} skipped — ${skipped.first}';
         setState(() => _status = summary);
       }
     } catch (e) {
@@ -173,7 +213,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   }
 
   void _showTrackOptions(Track track) {
-    final playlistsAsync = ref.read(playlistsProvider);
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: BttColors.bgElevated,
@@ -239,45 +278,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               title: const Text('Add to Playlist'),
               onTap: () {
                 Navigator.of(ctx).pop();
-                final playlists = playlistsAsync.valueOrNull ?? [];
-                if (playlists.isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'Create a playlist in the Playlists section of your Library first.',
-                      ),
-                    ),
-                  );
-                  return;
-                }
-                showModalBottomSheet<void>(
-                  context: context,
-                  backgroundColor: BttColors.bgElevated,
-                  shape: const RoundedRectangleBorder(
-                    borderRadius:
-                        BorderRadius.vertical(top: Radius.circular(28)),
-                  ),
-                  builder: (pCtx) => SafeArea(
-                    child: ListView(
-                      shrinkWrap: true,
-                      children: playlists
-                          .map(
-                            (pl) => ListTile(
-                              title: Text(pl.name),
-                              subtitle: Text('${pl.trackIds.length} tracks'),
-                              onTap: () async {
-                                await ref
-                                    .read(playlistRepositoryProvider)
-                                    .addTrackToPlaylist(pl.id, track.id);
-                                ref.invalidate(playlistsProvider);
-                                if (pCtx.mounted) Navigator.of(pCtx).pop();
-                              },
-                            ),
-                          )
-                          .toList(),
-                    ),
-                  ),
-                );
+                // Same Flow picker as the row plus (2026-12-25),
+                // including create-new-playlist.
+                _addToPlaylist([track]);
               },
             ),
             ListTile(
@@ -347,9 +350,14 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         return SeaBackground(
           child: SafeArea(
             bottom: false,
-            child: CustomScrollView(
+            child: Stack(
+              children: [
+                CustomScrollView(
               // A swipe always registers, even on a short or empty library.
               physics: const AlwaysScrollableScrollPhysics(),
+              // Pre-build ~5 rows beyond the viewport so fast scrolls
+              // never wait on row construction (itemExtent is fixed).
+              scrollCacheExtent: const ScrollCacheExtent.pixels(520),
               slivers: [
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
@@ -384,12 +392,87 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     currentId: snap.data?.id,
                   ),
                 ),
-                const SliverToBoxAdapter(child: SizedBox(height: 196)),
+                SliverToBoxAdapter(
+                  child: SizedBox(height: _selecting ? 300 : 196),
+                ),
+                ],
+                ),
+                if (_selecting)
+                  Positioned(
+                    left: 20,
+                    right: 20,
+                    // Above the mini-player + folding bar clearance.
+                    bottom: 150,
+                    child: _selectionBar(context, all ?? const []),
+                  ),
               ],
             ),
           ),
         );
       },
+    );
+  }
+
+  /// Bottom action bar for multi-select: count, Cancel, and the one
+  /// crimson action — add every selected song together.
+  Widget _selectionBar(BuildContext context, List<Track> allTracks) {
+    final palette = BtFlowPalette.of(context);
+    final selectedTracks =
+        allTracks.where((t) => _selectedIds.contains(t.id)).toList();
+    final n = selectedTracks.length;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: palette.canvas,
+        borderRadius: const BorderRadius.only(
+          topLeft: Radius.circular(30),
+          topRight: Radius.circular(30),
+          bottomRight: Radius.circular(30),
+          bottomLeft: Radius.circular(18),
+        ),
+        border: Border.all(color: palette.border),
+        boxShadow: [
+          BoxShadow(
+            color: BtFlowColors.deepSeaDeep.withValues(alpha: 0.45),
+            blurRadius: 34,
+            offset: const Offset(0, 16),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              n == 0
+                  ? 'Tap songs to select'
+                  : '$n ${n == 1 ? 'song' : 'songs'} selected',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: palette.ink,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          BtFlowPillButton(
+            label: 'Cancel',
+            compact: true,
+            onPressed: _exitSelecting,
+          ),
+          const SizedBox(width: 10),
+          BtFlowPillButton(
+            label: n == 0 ? 'Add to playlist' : 'Add $n to playlist',
+            icon: Icons.playlist_add_rounded,
+            compact: true,
+            filled: true,
+            onPressed:
+                n == 0 ? null : () => _addToPlaylist(selectedTracks),
+          ),
+        ],
+      ),
     );
   }
 
@@ -464,13 +547,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                       ),
                       suffixIcon: _searchQuery.isEmpty
                           ? null
-                          : IconButton(
-                              icon: Icon(
-                                Icons.close_rounded,
-                                color: BttColors.textPrimary
-                                    .withValues(alpha: 0.65),
-                                size: 17,
-                              ),
+                          : BtFlowIconButton(
+                              icon: Icons.close_rounded,
+                              tooltip: 'Clear search',
+                              size: 34,
+                              iconSize: 17,
+                              style: BtFlowIconStyle.beige,
                               onPressed: () {
                                 _searchController.clear();
                                 setState(() => _searchQuery = '');
@@ -489,17 +571,19 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             else
               const Spacer(),
             const SizedBox(width: 10),
-            _GlassCircleButton(
+            BtFlowIconButton(
               icon: _importing
                   ? Icons.hourglass_top_rounded
                   : Icons.file_upload_outlined,
               tooltip: 'Import local audio',
+              size: 46,
               onPressed: _importing ? null : _importLocalFiles,
             ),
             const SizedBox(width: 10),
-            _GlassCircleButton(
+            BtFlowIconButton(
               icon: Icons.tune_rounded,
               tooltip: 'Settings',
+              size: 46,
               onPressed: () => Navigator.of(context).push(
                 BttPageRoute<void>(builder: (_) => const SettingsScreen()),
               ),
@@ -513,10 +597,32 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             children: [
               for (final (value, label) in _segments) ...[
                 _chip(context, label, selected: segment == value, onTap: () {
+                  if (value != 'Tracks' && value != 'Favorites') {
+                    _selecting = false;
+                    _selectedIds.clear();
+                  }
                   ref.read(librarySegmentProvider.notifier).state = value;
                 }),
                 const SizedBox(width: 8),
               ],
+              // Multi-select entry (Ahmed, 2026-12-25): select many
+              // songs, add them to a playlist together.
+              if (segment == 'Tracks' || segment == 'Favorites')
+                BtFlowPillButton(
+                  label: _selecting ? 'Done' : 'Select',
+                  icon: _selecting
+                      ? Icons.check_rounded
+                      : Icons.checklist_rounded,
+                  compact: true,
+                  filled: _selecting,
+                  onPressed: () {
+                    if (_selecting) {
+                      _exitSelecting();
+                    } else {
+                      setState(() => _selecting = true);
+                    }
+                  },
+                ),
             ],
           ),
         ),
@@ -542,39 +648,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
 
   Widget _chip(BuildContext context, String label,
       {required bool selected, required VoidCallback onTap}) {
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
-          decoration: selected
-              ? BoxDecoration(
-                  color: BttColors.textPrimary,
-                  borderRadius: BorderRadius.circular(999),
-                  boxShadow: [
-                    BoxShadow(
-                      color: BttColors.textPrimary.withValues(alpha: 0.25),
-                      blurRadius: 18,
-                      offset: const Offset(0, 6),
-                    ),
-                  ],
-                )
-              : _v2Glass(radius: 999, shadow: false),
-          child: Text(
-            label,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: selected
-                      ? const Color(0xFF141413)
-                      : BttColors.textPrimary.withValues(alpha: 0.75),
-                  fontSize: 12.5,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                ),
-          ),
-        ),
-      ),
-    );
+    return BtFlowChoiceChip(label: label, selected: selected, onTap: onTap);
   }
 
   List<Widget> _content(
@@ -619,27 +693,35 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       return [
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 24),
-          sliver: SliverList.builder(
-            itemCount: keys.length,
-            itemBuilder: (context, idx) {
-              final name = keys[idx];
-              final group = grouped[name]!;
-              return _IslandRow(
-                index: idx,
-                artworkPath: group.first.artworkPath,
-                artworkUrl: group.first.artworkUrl,
-                seed: group.first.id,
-                title: name.trim().isEmpty
-                    ? (segment == 'Artists'
-                        ? 'Unknown artist'
-                        : 'Unknown album')
-                    : name,
-                subtitle:
-                    group.length == 1 ? '1 track' : '${group.length} tracks',
-                trailing: const _Chevron(),
-                onTap: () => handler.setTrackQueueAndPlay(group),
-              );
-            },
+          sliver: SliverFixedExtentList(
+            // 4.2 performance: fixed-extent rows (16+56+16 padding + 13
+            // gap = 101, measured at textScale 1). No per-row intrinsic
+            // layout pass during scroll on an A12.
+            itemExtent: 101,
+            delegate: SliverChildBuilderDelegate(
+              (context, idx) {
+                final name = keys[idx];
+                final group = grouped[name]!;
+                return _IslandRow(
+                  index: idx,
+                  artworkPath: group.first.artworkPath,
+                  artworkUrl: group.first.artworkUrl,
+                  seed: group.first.id,
+                  title: name.trim().isEmpty
+                      ? (segment == 'Artists'
+                          ? 'Unknown artist'
+                          : 'Unknown album')
+                      : name,
+                  subtitle:
+                      group.length == 1 ? '1 track' : '${group.length} tracks',
+                  trailing: const _Chevron(),
+                  onTap: () => handler.setTrackQueueAndPlay(group),
+                );
+              },
+              childCount: keys.length,
+              addAutomaticKeepAlives: false,
+              addRepaintBoundaries: true,
+            ),
           ),
         ),
       ];
@@ -648,41 +730,66 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     return [
       SliverPadding(
         padding: const EdgeInsets.symmetric(horizontal: 24),
-        sliver: SliverList.builder(
-          itemCount: filtered.length,
-          itemBuilder: (context, idx) {
-            final t = filtered[idx];
-            final duration = seaDuration(t.durationSeconds);
-            final artist =
-                t.artist.trim().isEmpty ? 'Unknown artist' : t.artist;
-            final isCurrent = currentId == t.id;
-            return StaggeredEntrance(
-              index: idx,
-              key: ValueKey(t.id),
-              child: _IslandRow(
+        sliver: SliverFixedExtentList(
+          itemExtent: 101,
+          delegate: SliverChildBuilderDelegate(
+            (context, idx) {
+              final t = filtered[idx];
+              final duration = seaDuration(t.durationSeconds);
+              final artist =
+                  t.artist.trim().isEmpty ? 'Unknown artist' : t.artist;
+              final isCurrent = currentId == t.id;
+              return ScrollLinkedItem(
+                  child: StaggeredEntrance(
                 index: idx,
-                artworkPath: t.artworkPath,
-                artworkUrl: t.artworkUrl,
-                seed: t.id,
-                title: t.title,
-                subtitle: duration.isEmpty ? artist : '$artist · $duration',
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (t.isFavorite) ...[
-                      const Icon(Icons.favorite_rounded,
-                          color: _terra, size: 15),
-                      const SizedBox(width: 8),
-                    ],
-                    if (isCurrent) const _EqMark() else const _Chevron(),
-                  ],
+                key: ValueKey(t.id),
+                child: _IslandRow(
+                  index: idx,
+                  artworkPath: t.artworkPath,
+                  artworkUrl: t.artworkUrl,
+                  seed: t.id,
+                  title: t.title,
+                  subtitle: duration.isEmpty ? artist : '$artist · $duration',
+                  selected: _selecting && _selectedIds.contains(t.id),
+                  trailing: _selecting
+                      ? BtFlowSelectCheck(
+                          selected: _selectedIds.contains(t.id),
+                        )
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (t.isFavorite) ...[
+                              const Icon(Icons.favorite_rounded,
+                                  color: _terra, size: 15),
+                              const SizedBox(width: 6),
+                            ],
+                            if (isCurrent) ...[
+                              const _EqMark(),
+                              const SizedBox(width: 6),
+                            ],
+                            // Ahmed, 2026-12-25: a plus on each song —
+                            // tap adds THIS song to a playlist.
+                            BtFlowPlusButton(
+                              semanticLabel:
+                                  'Add ${t.title} to playlist',
+                              onPressed: () => _addToPlaylist([t]),
+                            ),
+                          ],
+                        ),
+                  onTap: _selecting
+                      ? () => _toggleSelected(t.id)
+                      : () => handler.setTrackQueueAndPlay(filtered,
+                          initialIndex: idx),
+                  onLongPress: _selecting
+                      ? () => _toggleSelected(t.id)
+                      : () => _showTrackOptions(t),
                 ),
-                onTap: () =>
-                    handler.setTrackQueueAndPlay(filtered, initialIndex: idx),
-                onLongPress: () => _showTrackOptions(t),
-              ),
-            );
-          },
+              ));
+            },
+            childCount: filtered.length,
+            addAutomaticKeepAlives: false,
+            addRepaintBoundaries: true,
+          ),
         ),
       ),
     ];
@@ -703,6 +810,9 @@ class _IslandRow extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
 
+  /// Multi-select state: crimson ring + wash, extent unchanged.
+  final bool selected;
+
   const _IslandRow({
     required this.index,
     required this.artworkPath,
@@ -713,6 +823,7 @@ class _IslandRow extends StatelessWidget {
     required this.trailing,
     required this.onTap,
     this.onLongPress,
+    this.selected = false,
   });
 
   static const _indents = <(double, double)>[
@@ -736,7 +847,25 @@ class _IslandRow extends StatelessWidget {
             onLongPress: onLongPress,
             borderRadius: BorderRadius.circular(28),
             child: Container(
-              decoration: _v2Glass(radius: 28),
+              decoration: selected
+                  ? BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          BtFlowColors.crimsonBright
+                              .withValues(alpha: 0.30),
+                          BttColors.textPrimary.withValues(alpha: 0.08),
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(28),
+                      border: Border.all(
+                        color: BtFlowColors.crimsonBright
+                            .withValues(alpha: 0.85),
+                        width: 1.6,
+                      ),
+                    )
+                  : _v2Glass(radius: 28),
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
               child: Row(
                 children: [
@@ -838,57 +967,6 @@ class _EqMark extends StatelessWidget {
   }
 }
 
-/// Small glass circle beside search (import / Settings).
-class _GlassCircleButton extends StatelessWidget {
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback? onPressed;
-
-  const _GlassCircleButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onPressed,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          onTap: onPressed,
-          customBorder: const CircleBorder(),
-          child: Container(
-            width: 46,
-            height: 46,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  BttColors.textPrimary.withValues(alpha: 0.11),
-                  BttColors.textPrimary.withValues(alpha: 0.035),
-                ],
-              ),
-              border: Border.all(
-                color: BttColors.textPrimary.withValues(alpha: 0.16),
-              ),
-            ),
-            child: Icon(
-              icon,
-              size: 19,
-              color: BttColors.textPrimary
-                  .withValues(alpha: onPressed == null ? 0.4 : 0.9),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _EmptyLibrary extends StatelessWidget {
   final bool trulyEmpty;
   final bool favourites;
@@ -944,45 +1022,10 @@ class _EmptyLibrary extends StatelessWidget {
           ),
           if (trulyEmpty) ...[
             const SizedBox(height: 20),
-            Material(
-              type: MaterialType.transparency,
-              child: InkWell(
-                onTap: onImport,
-                borderRadius: BorderRadius.circular(26),
-                child: Container(
-                  height: 52,
-                  padding: const EdgeInsets.symmetric(horizontal: 22),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [_terra, _terraDeep],
-                    ),
-                    borderRadius: BorderRadius.circular(26),
-                    boxShadow: [
-                      BoxShadow(
-                        color: _terraDeep.withValues(alpha: 0.5),
-                        blurRadius: 36,
-                        offset: const Offset(0, 16),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.folder_open_rounded,
-                          size: 19, color: BttColors.textPrimary),
-                      const SizedBox(width: 9),
-                      Text(
-                        PlatformCopy.current.libraryImportFromFiles,
-                        style: TextStyle(
-                          color: BttColors.textPrimary,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 15,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+            BtFlowPrimaryButton(
+              label: PlatformCopy.current.libraryImportFromFiles,
+              icon: Icons.folder_open_rounded,
+              onPressed: onImport,
             ),
           ],
         ],

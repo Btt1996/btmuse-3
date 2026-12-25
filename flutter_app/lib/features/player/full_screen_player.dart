@@ -10,12 +10,15 @@ import 'package:btmu/app/sharbon/cat_painter.dart';
 import 'package:btmu/app/sharbon/cat_vector.dart';
 import 'package:btmu/app/btt_page_route.dart';
 import 'package:btmu/app/providers/app_providers.dart';
+import 'package:btmu/app/theme/bt_flow_tokens.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
+import 'package:btmu/app/widgets/bt_flow_controls.dart';
 import 'package:btmu/app/widgets/btt_artwork.dart';
 import 'package:btmu/app/widgets/bt_sea_widgets.dart';
 import 'package:btmu/core/services/btt_audio_handler.dart';
 import 'package:btmu/data/models/track.dart';
 import 'package:btmu/features/audio_settings/audio_settings_screen.dart';
+import 'package:btmu/data/models/audio_settings.dart';
 import 'package:btmu/features/lyrics/lyrics_service.dart';
 import 'package:btmu/features/lyrics/lyrics_view.dart';
 import 'package:btmu/features/player/up_next_sheet.dart';
@@ -34,6 +37,18 @@ class FullScreenPlayer extends ConsumerStatefulWidget {
 class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
     with TickerProviderStateMixin {
   _PlayerTab _tab = _PlayerTab.player;
+
+  /// 4.2 (item 1): the volume bar opens under the one options list. It
+  /// shows the plain volume (100%) and the 300% boost section together —
+  /// same bar, with and without the boost.
+  bool _volumeBarOpen = false;
+
+  /// Ahmed 2026-12-25: Volume button far left, Lyrics right, same
+  /// line. Tapping Volume shows a volume line parallel to the
+  /// progress line, 0–300%; crossing 100% requires the Settings
+  /// gate (AudioSettings.boostOver100Enabled).
+  bool _volumeLineOpen = false;
+  bool _volumeGateHint = false;
 
   // Created once per player lifetime; no provider registration exists for
   // lyrics yet (app_providers.dart is untouched by this change). Wiring a
@@ -275,7 +290,7 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                   position.inMilliseconds.toDouble().clamp(0.0, maxMs);
 
               // Design v2 (03/04): the song's liquids in the sea
-              // behind a huge island cover, big btsansfont title,
+              // behind a huge island cover, big Instrument Serif title,
               // scan pill, blue-to-terracotta stream with Sharbon
               // walking it, ivory disc between glass prev/next.
               return Stack(
@@ -306,9 +321,10 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                               const SizedBox(height: 10),
                               Row(
                                 children: [
-                                  BtIconButton(
+                                  BtFlowIconButton(
                                     icon: Icons.keyboard_arrow_down_rounded,
                                     tooltip: 'Close player',
+                                    size: 48,
                                     onPressed: () =>
                                         Navigator.of(context).pop(),
                                   ),
@@ -338,23 +354,9 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                                   ),
                                   // Everything the old footer carried that is
                                   // not Lyrics / Equaliser / Queue.
-                                  PopupMenuButton<String>(
+                                  BtFlowMenuButton<String>(
                                     tooltip: 'More',
-                                    color: BttColors.bgElevated,
-                                    icon: Container(
-                                      width: 42,
-                                      height: 42,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: BttColors.bgElevated
-                                            .withValues(alpha: 0.55),
-                                        border: Border.all(
-                                            color: BttColors.borderStrong),
-                                      ),
-                                      child: Icon(Icons.more_horiz_rounded,
-                                          color: BttColors.textPrimary,
-                                          size: 19),
-                                    ),
+                                    size: 48,
                                     onSelected: (value) {
                                       Navigator.of(context).push(
                                         BttPageRoute<void>(
@@ -364,15 +366,17 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                                         ),
                                       );
                                     },
-                                    itemBuilder: (_) => [
-                                      PopupMenuItem(
+                                    items: [
+                                      BtFlowMenuItem(
                                         value: 'boost',
-                                        child: Text(
-                                            'Boost ${audioSettings.boostPercent}% & limiter'),
+                                        label:
+                                            'Boost ${audioSettings.boostPercent}% & limiter',
+                                        icon: Icons.graphic_eq_rounded,
                                       ),
-                                      const PopupMenuItem(
+                                      const BtFlowMenuItem(
                                         value: 'remix',
-                                        child: Text('Smart Remix'),
+                                        label: 'Smart Remix',
+                                        icon: Icons.auto_awesome_rounded,
                                       ),
                                     ],
                                   ),
@@ -393,21 +397,33 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                                     child: Center(
                                         child: _buildArtwork(track, playing)),
                                   ),
+                                  const SizedBox(height: 14),
                                   _buildTitle(context, track, playing),
                                   const SizedBox(height: 10),
-                                  Align(
-                                    alignment: Alignment.centerRight,
-                                    child: _buildScanPill(context, track),
+                                  // Ahmed: Volume very left, Lyrics
+                                  // right, same line.
+                                  Row(
+                                    children: [
+                                      _buildVolumePill(context, audioSettings),
+                                      const Spacer(),
+                                      _buildLyricsPill(context),
+                                    ],
                                   ),
+                                  if (_volumeLineOpen)
+                                    _buildVolumeLine(
+                                        context, handler, audioSettings),
                                   const SizedBox(height: 4),
                                   _buildSeekSection(context, handler, position,
                                       maxMs, currentMs, playing),
                                   const SizedBox(height: 4),
                                   _buildTransportRow(handler, playing),
-                                  const SizedBox(height: 10),
-                                  _buildQueueCard(context, handler, state),
                                   const SizedBox(height: 8),
-                                  _buildSalonButtons(context, handler),
+                                  // Ahmed: ONE button only. Queue /
+                                  // Lyrics / Equaliser / Volume appear
+                                  // in a panel when it is pressed; the
+                                  // closed player shows no options list.
+                                  _buildOptionsButton(
+                                      context, handler, state, track),
                                 ],
                               ),
                             ),
@@ -462,14 +478,15 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
   /// island's lower-right edge; paused, he sleeps small on an ivory
   /// moon overlapping that edge — never a giant disc.
   Widget _buildArtwork(Track track, bool playing) {
-    // As huge as the sheet honestly allows: the fixed rows under
-    // the island (title, scan pill, stream, transport, queue,
-    // salon buttons) take ~478 px, and the island may bleed ~56 px
-    // into the gaps around its slot, never over the title/header.
-    final slot = _sheetHeightOf(context) - 478;
+    // 4.2 (Ahmed item 1): bigger cover. The options list below is now one
+    // single options button instead of a four-option list, which frees
+    // vertical room for the island. The volume bar lives in the options
+    // panel, so it never shrinks the cover.
+    final fixed = 348; // Ahmed: smaller cover, name below, never over cover
+    final slot = _sheetHeightOf(context) - fixed;
     final size = math
-        .min(MediaQuery.of(context).size.width * 0.82, slot + 56)
-        .clamp(168.0, 330.0);
+        .min(MediaQuery.sizeOf(context).width - 40, (slot + 70) * 0.94)
+        .clamp(140.0, 400.0);
     return AnimatedBuilder(
       animation: _artworkAnimations,
       builder: (context, child) {
@@ -498,17 +515,16 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
         );
       },
       child: SizedBox(
-        width: size * 1.10,
-        height: size * 0.94,
+        width: size,
+        height: size,
         child: Stack(
           clipBehavior: Clip.none,
           children: [
             Hero(
               tag: 'artwork-${track.id}',
               flightShuttleBuilder: _artworkFlightShuttle,
-              child: Transform.scale(
-                scaleX: 1.10,
-                scaleY: 0.94,
+              // Square cover: the artwork is never stretched.
+              child: RepaintBoundary(
                 child: BttArtwork(
                   artworkPath: track.artworkPath,
                   artworkUrl: track.artworkUrl,
@@ -592,7 +608,7 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
     );
   }
 
-  /// Big btsansfont title on the left, artist muted under it
+  /// Big Instrument Serif title on the left, artist muted under it
   /// (v2: "Terracotta Sky / Desert Lines · Liquid Sessions"), the
   /// heart kept as a glass circle on the right. Paused, the sub-line
   /// says so the v2 way: "… · Sharbon is sleeping".
@@ -616,20 +632,23 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: theme.displayMedium?.copyWith(
-                  fontFamily: 'btsansfont',
-                  fontSize: 34,
-                  fontWeight: FontWeight.w700,
+                  fontFamily: 'InstrumentSerif',
+                  fontSize: 40,
+                  fontWeight: FontWeight.w400,
                   height: 1.05,
                   color: BttColors.textPrimary,
                 ),
               ),
             ),
             const SizedBox(width: 12),
-            BtIconButton(
+            BtFlowIconButton(
               icon: track.isFavorite
                   ? Icons.favorite_rounded
                   : Icons.favorite_border_rounded,
               tooltip: track.isFavorite ? 'Remove favourite' : 'Favourite',
+              size: 48,
+              // Favourite is a selected state: crimson ring + glyph.
+              active: track.isFavorite,
               onPressed: () async {
                 await ref
                     .read(libraryRepositoryProvider)
@@ -655,50 +674,151 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
     );
   }
 
-  /// The v2 glass pill, right-aligned above the stream. It opens the
-  /// song's real data — read from the track on this phone, nothing
-  /// invented and nothing sent anywhere.
-  Widget _buildScanPill(BuildContext context, Track track) {
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        onTap: () => showScanDataSheet(context, ref, track),
-        onLongPress: () => _showSongData(context, track),
-        borderRadius: BorderRadius.circular(999),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                BttColors.textPrimary.withValues(alpha: 0.11),
-                BttColors.textPrimary.withValues(alpha: 0.035),
-              ],
-            ),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-                color: BttColors.textPrimary.withValues(alpha: 0.16)),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
+
+  /// Volume pill, far left on the same line as Lyrics (right): the
+  /// beige select of the blue + beige pair, chevron rotating while
+  /// the volume line is open.
+  Widget _buildVolumePill(BuildContext context, AudioSettings settings) {
+    final percent = _unifiedVolumePercent(settings);
+    return BtFlowSelectButton(
+      key: const ValueKey('player-volume-button'),
+      label: 'Volume $percent%',
+      icon: percent == 0
+          ? Icons.volume_off_rounded
+          : Icons.volume_up_rounded,
+      expanded: _volumeLineOpen,
+      compact: true,
+      semanticLabel: 'Volume, $percent percent',
+      onPressed: () => setState(() {
+        _volumeLineOpen = !_volumeLineOpen;
+        _volumeGateHint = false;
+      }),
+    );
+  }
+
+  /// One number for the volume line: at or below 100% it is the
+  /// plain playback volume; above 100% it is the boost multiplier.
+  int _unifiedVolumePercent(AudioSettings settings) =>
+      settings.volumeMultiplier > 1.0
+          ? (settings.volumeMultiplier.clamp(1.0, 3.0) * 100).round()
+          : (settings.playbackVolume.clamp(0.0, 1.0) * 100).round();
+
+  /// The volume line, parallel to the progress line directly below
+  /// it: 0–300% on one line. Crossing 100% requires the Settings
+  /// gate; without it the line stops at 100% and says why.
+  Widget _buildVolumeLine(
+      BuildContext context, BttAudioHandler handler, AudioSettings settings) {
+    final percent = _unifiedVolumePercent(settings);
+    final unlocked = settings.boostOver100Enabled;
+    return Padding(
+      key: const ValueKey('player-volume-line'),
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
             children: [
-              Icon(Icons.gps_fixed_rounded,
-                  size: 14, color: BttColors.textPrimary),
-              const SizedBox(width: 7),
-              Text(
-                'Scan data of song',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.4,
-                      color: BttColors.textPrimary,
-                    ),
+              Icon(Icons.volume_down_rounded,
+                  size: 16, color: BttColors.textPrimary),
+              Expanded(
+                child: SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    activeTrackColor: percent > 100
+                        ? BtFlowColors.crimsonBright
+                        : BtFlowColors.blueCurrentBright,
+                    inactiveTrackColor:
+                        BttColors.textPrimary.withValues(alpha: 0.16),
+                    thumbColor: const Color(0xFFFAF9F5),
+                    overlayShape: SliderComponentShape.noOverlay,
+                    trackHeight: 4,
+                  ),
+                  child: Slider(
+                    key: const ValueKey('player-volume-slider'),
+                    min: 0.0,
+                    max: 3.0,
+                    divisions: 60,
+                    value: (percent / 100).clamp(0.0, 3.0),
+                    onChanged: (v) {
+                      if (v > 1.0 && !unlocked) {
+                        // Gate: stop at 100%, explain, change nothing
+                        // past it.
+                        setState(() => _volumeGateHint = true);
+                        if (percent != 100) {
+                          final next = settings.copyWith(
+                              playbackVolume: 1.0, volumeMultiplier: 1.0);
+                          ref.read(audioSettingsProvider.notifier).state =
+                              next;
+                          handler.applyAudioSettings(next);
+                        }
+                        return;
+                      }
+                      setState(() => _volumeGateHint = false);
+                      final AudioSettings next;
+                      if (v <= 1.0) {
+                        next = settings.copyWith(
+                            playbackVolume: v, volumeMultiplier: 1.0);
+                      } else {
+                        final preset = AudioSettings.boostPresets.reduce(
+                            (a, b) => (a - v).abs() <= (b - v).abs() ? a : b);
+                        next = settings.copyWith(
+                            playbackVolume: 1.0, volumeMultiplier: preset);
+                      }
+                      ref.read(audioSettingsProvider.notifier).state = next;
+                      handler.applyAudioSettings(next);
+                    },
+                  ),
+                ),
               ),
+              Icon(Icons.volume_up_rounded,
+                  size: 16, color: BttColors.textPrimary),
+              const SizedBox(width: 8),
+              Text('$percent%',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: percent > 100
+                            ? BtFlowColors.crimsonBright
+                            : BttColors.textPrimary,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      )),
             ],
           ),
-        ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('0%',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: BttColors.textPrimary.withValues(alpha: 0.55),
+                      fontSize: 11)),
+              Text(unlocked ? '100% plain · boost to 300%' : '100% max — enable over 100% in Settings',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: _volumeGateHint
+                          ? BtFlowColors.crimsonBright
+                          : BttColors.textPrimary.withValues(alpha: 0.55),
+                      fontSize: 11,
+                      fontWeight:
+                          _volumeGateHint ? FontWeight.w700 : FontWeight.w400)),
+              Text('300%',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: BttColors.textPrimary.withValues(alpha: 0.55),
+                      fontSize: 11)),
+            ],
+          ),
+        ],
       ),
+    );
+  }
+
+  /// Ahmed: the pill right-aligned above the stream is the Lyrics
+  /// button — the two-layer blue half of the pair, opposite the beige
+  /// Volume select. Scan data lives inside Player options instead.
+  Widget _buildLyricsPill(BuildContext context) {
+    return BtFlowCommandButton(
+      key: const ValueKey('player-lyrics-button'),
+      label: 'Lyrics',
+      icon: Icons.music_note_rounded,
+      primary: true,
+      compact: true,
+      onPressed: () => setState(() => _tab = _PlayerTab.lyrics),
     );
   }
 
@@ -746,7 +866,7 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
             Text(
               'Song data',
               style: Theme.of(sheetContext).textTheme.titleLarge?.copyWith(
-                    fontFamily: 'btsansfont',
+                    fontFamily: 'Inter',
                     fontWeight: FontWeight.w700,
                   ),
             ),
@@ -800,129 +920,302 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
     );
   }
 
-  /// Next in queue, honestly: the real next track when order is known
-  /// (no shuffle), otherwise the queue's real size. Tapping opens Up Next.
-  Widget _buildQueueCard(
-      BuildContext context, BttAudioHandler handler, PlaybackState? state) {
+  /// The ONE player-options button (Ahmed): closed, the player shows
+  /// only this pill — no four-option rectangle. Pressing it opens a
+  /// bottom panel with Queue / Lyrics / Equaliser / Volume / Scan data, all
+  /// functions unchanged; the volume bar opens inside the panel.
+  Widget _buildOptionsButton(BuildContext context, BttAudioHandler handler,
+      PlaybackState? state, Track track) {
+    return Center(
+      child: BtFlowCommandButton(
+        key: const ValueKey('player-options-button'),
+        label: 'Player options',
+        icon: Icons.tune_rounded,
+        trailingIcon: Icons.keyboard_arrow_up_rounded,
+        primary: true,
+        onPressed: () => _showOptionsPanel(context, handler, state, track),
+      ),
+    );
+  }
+
+  void _showOptionsPanel(BuildContext context, BttAudioHandler handler,
+      PlaybackState? state, Track track) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, refreshSheet) => Padding(
+          padding: EdgeInsets.fromLTRB(
+              16, 0, 16, 16 + MediaQuery.paddingOf(sheetContext).bottom),
+          child: Container(
+            key: const ValueKey('player-options-panel'),
+            decoration: btGlassDecoration(radius: 28),
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 44,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: BttColors.textPrimary.withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Player options',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          color: BttColors.textPrimary,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _buildOptionsList(
+                  context,
+                  handler,
+                  state,
+                  track,
+                  closeSheet: () => Navigator.of(sheetContext).pop(),
+                  refreshSheet: () => refreshSheet(() {}),
+                ),
+                if (_volumeBarOpen) ...[
+                  const SizedBox(height: 10),
+                  _buildVolumeBar(
+                      context, handler, ref.read(audioSettingsProvider)),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Queue / Lyrics / Equaliser / Volume / Scan data — ONLY inside the
+  /// options panel. The queue row still shows the real next track.
+  Widget _buildOptionsList(BuildContext context, BttAudioHandler handler,
+      PlaybackState? state, Track track,
+      {VoidCallback? closeSheet, VoidCallback? refreshSheet}) {
+    final theme = Theme.of(context).textTheme;
     return StreamBuilder<List<Track>>(
       stream: handler.queueStream,
       initialData: handler.currentTracks,
       builder: (context, snap) {
         final queue = snap.data ?? handler.currentTracks;
-        if (queue.length < 2) return const SizedBox.shrink();
         final index = state?.queueIndex ?? 0;
         Track? next;
         if (!handler.isShuffleEnabled) {
           if (index + 1 < queue.length) {
             next = queue[index + 1];
-          } else if (handler.repeatMode == AudioServiceRepeatMode.all) {
+          } else if (handler.repeatMode == AudioServiceRepeatMode.all &&
+              queue.isNotEmpty) {
             next = queue.first;
           }
         }
-        final theme = Theme.of(context).textTheme;
-        return Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            onTap: () => showUpNextSheet(context),
-            borderRadius: BorderRadius.circular(20),
-            child: Container(
-              decoration: btGlassDecoration(radius: 20),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+        final queueLine = queue.length < 2
+            ? 'Queue'
+            : next != null
+                ? 'Next: ${next.title}'
+                : '${queue.length} tracks${handler.isShuffleEnabled ? ' · shuffle' : ''}';
+
+        Widget row(IconData icon, String label, String? sub, VoidCallback onTap,
+            {Color? tint, VoidCallback? onLongPress}) {
+          return InkWell(
+            onTap: onTap,
+            onLongPress: onLongPress,
+            borderRadius: BorderRadius.circular(14),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
               child: Row(
                 children: [
-                  const Icon(Icons.queue_music_rounded,
-                      color: Color(0xFF57B6D9), size: 20),
-                  const SizedBox(width: 13),
+                  Icon(icon, color: tint ?? BtFlowColors.beige, size: 18),
+                  const SizedBox(width: 11),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        BtEyebrow(next != null ? 'Next in queue' : 'In queue'),
-                        const SizedBox(height: 3),
                         Text(
-                          next != null
-                              ? [
-                                  next.title,
-                                  if (seaDuration(next.durationSeconds)
-                                      .isNotEmpty)
-                                    seaDuration(next.durationSeconds),
-                                ].join('  ·  ')
-                              : '${queue.length} tracks${handler.isShuffleEnabled ? '  ·  shuffle' : ''}',
+                          label,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.titleMedium?.copyWith(fontSize: 14.5),
+                          style: theme.bodyMedium?.copyWith(
+                            color: BttColors.textPrimary,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
+                        if (sub != null)
+                          Text(
+                            sub,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.bodyMedium?.copyWith(
+                              color:
+                                  BttColors.textPrimary.withValues(alpha: 0.62),
+                              fontSize: 11.5,
+                            ),
+                          ),
                       ],
                     ),
                   ),
                   Icon(Icons.chevron_right_rounded,
-                      color: BttColors.textMuted, size: 19),
+                      color: BttColors.textMuted, size: 18),
                 ],
               ),
             ),
+          );
+        }
+
+        return Container(
+          decoration: btGlassDecoration(radius: 20),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              row(Icons.queue_music_rounded, 'Queue',
+                  queue.isEmpty ? null : queueLine, () {
+                closeSheet?.call();
+                showUpNextSheet(context);
+              }, tint: BtFlowColors.beige),
+              Divider(
+                  height: 1,
+                  color: BttColors.textPrimary.withValues(alpha: 0.08)),
+              row(Icons.music_note_rounded, 'Lyrics', null, () {
+                closeSheet?.call();
+                setState(() => _tab = _PlayerTab.lyrics);
+              }),
+              Divider(
+                  height: 1,
+                  color: BttColors.textPrimary.withValues(alpha: 0.08)),
+              row(Icons.tune_rounded, 'Equaliser', 'EQ, boost and limiter', () {
+                closeSheet?.call();
+                Navigator.of(context).push(
+                  BttPageRoute<void>(
+                      builder: (_) => const AudioSettingsScreen()),
+                );
+              }),
+              Divider(
+                  height: 1,
+                  color: BttColors.textPrimary.withValues(alpha: 0.08)),
+              row(
+                Icons.volume_up_rounded,
+                'Volume',
+                _volumeBarOpen ? 'Plain 100% or boost to 300% (enable over 100% in Settings)' : 'Tap to open',
+                () {
+                  setState(() => _volumeBarOpen = !_volumeBarOpen);
+                  refreshSheet?.call();
+                },
+              ),
+              Divider(
+                  height: 1,
+                  color: BttColors.textPrimary.withValues(alpha: 0.08)),
+              // Ahmed: Scan data is an option inside Player options,
+              // not a pill on the player. Long-press keeps song data.
+              row(Icons.gps_fixed_rounded, 'Scan data of song',
+                  'Cover, tags and song data', () {
+                closeSheet?.call();
+                showScanDataSheet(context, ref, track);
+              }, onLongPress: () {
+                closeSheet?.call();
+                _showSongData(context, track);
+              }),
+            ],
           ),
         );
       },
     );
   }
 
-  /// Lyrics / Equaliser / Queue, kept under the transport. Equaliser is the audio
-  /// settings screen (EQ, boost and limiter); Boost also sits in the
-  /// header menu with its live percentage.
-  Widget _buildSalonButtons(BuildContext context, BttAudioHandler handler) {
-    Widget button(IconData icon, String label, VoidCallback onTap) {
-      return Expanded(
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(18),
-            child: Container(
-              height: 47,
-              decoration: btGlassDecoration(radius: 18, shadow: false),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(icon, color: const Color(0xFFE0704F), size: 17),
-                  const SizedBox(width: 7),
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: BttColors.textPrimary,
-                            fontSize: 12.5,
-                          ),
-                    ),
-                  ),
-                ],
-              ),
+  /// 4.2 (item 1): volume bar with and without 300% boost. One continuous
+  /// slider from 0..300% of the software gain; the 100% mark is the plain
+  /// volume, everything past it is the soft-knee boost. The slider only
+  /// commits the software AudioSettings multiplier (100–300% presets
+  /// above 100%), never a fake hardware volume.
+  Widget _buildVolumeBar(
+      BuildContext context, BttAudioHandler handler, AudioSettings settings) {
+    final theme = Theme.of(context).textTheme;
+    final boost = settings.volumeMultiplier.clamp(1.0, 3.0);
+    final percent = (boost * 100).round();
+    return Container(
+      decoration: btGlassDecoration(radius: 20),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.volume_up_rounded,
+                  color: BtFlowColors.beige, size: 17),
+              const SizedBox(width: 8),
+              Text('Volume',
+                  style: theme.bodyMedium?.copyWith(
+                      color: BttColors.textPrimary,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600)),
+              const Spacer(),
+              Text('$percent%',
+                  style: theme.bodyMedium?.copyWith(
+                      color: boost > 1.0
+                          ? BtFlowColors.crimsonBright
+                          : BttColors.textPrimary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700)),
+            ],
+          ),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              activeTrackColor: boost > 1.0
+                  ? BtFlowColors.crimsonBright
+                  : BtFlowColors.blueCurrentBright,
+              inactiveTrackColor: BttColors.textPrimary.withValues(alpha: 0.16),
+              thumbColor: const Color(0xFFFAF9F5),
+              overlayShape: SliderComponentShape.noOverlay,
+              trackHeight: 4,
+            ),
+            child: Slider(
+              min: 1.0,
+              max: 3.0,
+              divisions: 16,
+              value: boost,
+              onChanged: (v) {
+                // Only real presets: 100, 125, 150, 200, 250, 300 — a
+                // continuous slider rounds to the nearest Boost preset.
+                final preset = AudioSettings.boostPresets
+                    .reduce((a, b) => (a - v).abs() <= (b - v).abs() ? a : b);
+                // Same preset while dragging: nothing to re-apply.
+                if (preset == settings.volumeMultiplier) return;
+                // Ahmed: crossing 100% requires the Settings gate.
+                if (preset > 1.0 && !settings.boostOver100Enabled) return;
+                ref.read(audioSettingsProvider.notifier).state =
+                    settings.copyWith(volumeMultiplier: preset);
+                handler.applyAudioSettings(
+                    settings.copyWith(volumeMultiplier: preset));
+              },
             ),
           ),
-        ),
-      );
-    }
-
-    final queueLength = handler.currentTracks.length;
-    return Row(
-      children: [
-        button(Icons.music_note_rounded, 'Lyrics',
-            () => setState(() => _tab = _PlayerTab.lyrics)),
-        const SizedBox(width: 10),
-        button(Icons.tune_rounded, 'Equaliser', () {
-          Navigator.of(context).push(
-            BttPageRoute<void>(builder: (_) => const AudioSettingsScreen()),
-          );
-        }),
-        const SizedBox(width: 10),
-        button(
-          Icons.queue_music_rounded,
-          queueLength > 0 ? 'Queue · $queueLength' : 'Queue',
-          () => showUpNextSheet(context),
-        ),
-      ],
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('100% plain',
+                  style: theme.bodyMedium?.copyWith(
+                      color: BttColors.textPrimary.withValues(alpha: 0.55),
+                      fontSize: 11)),
+              Text('300% boost',
+                  style: theme.bodyMedium?.copyWith(
+                      color: BttColors.textPrimary.withValues(alpha: 0.55),
+                      fontSize: 11)),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -976,22 +1269,22 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                       decoration: BoxDecoration(
                         gradient: const LinearGradient(
                           colors: [
-                            Color(0xFF1282AF),
-                            Color(0xFF57B6D9),
-                            Color(0xFFE0704F),
+                            BtFlowColors.blueCurrentBright,
+                            BtFlowColors.blueBase,
+                            BtFlowColors.beige,
                           ],
-                          stops: [0, 0.45, 1],
+                          stops: [0, 0.55, 1],
                         ),
                         borderRadius: BorderRadius.circular(3),
                         boxShadow: [
                           BoxShadow(
                             color:
-                                const Color(0xFF57B6D9).withValues(alpha: 0.55),
+                                BtFlowColors.blueCurrentBright.withValues(alpha: 0.55),
                             blurRadius: 14,
                           ),
                           BoxShadow(
                             color:
-                                const Color(0xFFE0704F).withValues(alpha: 0.35),
+                                BtFlowColors.beige.withValues(alpha: 0.35),
                             blurRadius: 22,
                           ),
                         ],
@@ -1055,42 +1348,43 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
     );
   }
 
-  /// Glass prev/next, the big ivory play/pause disc between them
-  /// (v2 03/04), shuffle and repeat kept as quiet glass circles at
-  /// the ends so no control is lost to the redesign.
+  /// Flow field prev/next, the big two-layer blue media disc with
+  /// its beige ring between them, shuffle and repeat as field discs
+  /// at the ends (crimson ring + glyph while active, the selected
+  /// state) so no control is lost to the redesign.
   Widget _buildTransportRow(BttAudioHandler handler, bool playing) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        _GlassTransportButton(
+        BtFlowIconButton(
           size: 44,
           icon: Icons.shuffle_rounded,
           iconSize: 19,
           tooltip: 'Shuffle',
           active: handler.isShuffleEnabled,
-          onTap: () => handler.setShuffleMode(
+          onPressed: () => handler.setShuffleMode(
             handler.isShuffleEnabled
                 ? AudioServiceShuffleMode.none
                 : AudioServiceShuffleMode.all,
           ),
         ),
         const SizedBox(width: 10),
-        _GlassTransportButton(
+        BtFlowIconButton(
           size: 54,
           icon: Icons.skip_previous_rounded,
           iconSize: 26,
           tooltip: 'Previous',
-          onTap: () {
+          onPressed: () {
             HapticFeedback.lightImpact();
             handler.skipToPrevious();
           },
         ),
         const SizedBox(width: 18),
-        BtDisc(
+        BtFlowMediaButton(
           size: 82,
           icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
           tooltip: playing ? 'Pause' : 'Play',
-          onTap: () {
+          onPressed: () {
             HapticFeedback.lightImpact();
             if (playing) {
               handler.pause();
@@ -1100,18 +1394,18 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
           },
         ),
         const SizedBox(width: 18),
-        _GlassTransportButton(
+        BtFlowIconButton(
           size: 54,
           icon: Icons.skip_next_rounded,
           iconSize: 26,
           tooltip: 'Next',
-          onTap: () {
+          onPressed: () {
             HapticFeedback.lightImpact();
             handler.skipToNext();
           },
         ),
         const SizedBox(width: 10),
-        _GlassTransportButton(
+        BtFlowIconButton(
           size: 44,
           icon: handler.repeatMode == AudioServiceRepeatMode.one
               ? Icons.repeat_one_rounded
@@ -1119,7 +1413,7 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
           iconSize: 19,
           tooltip: 'Repeat',
           active: handler.repeatMode != AudioServiceRepeatMode.none,
-          onTap: () {
+          onPressed: () {
             final next = switch (handler.repeatMode) {
               AudioServiceRepeatMode.none => AudioServiceRepeatMode.all,
               AudioServiceRepeatMode.all => AudioServiceRepeatMode.one,
@@ -1136,72 +1430,6 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
     final m = d.inMinutes;
     final s = (d.inSeconds % 60).toString().padLeft(2, '0');
     return '$m:$s';
-  }
-}
-
-/// A glass circle transport button (v2 prev/next). [active] tints the
-/// icon terracotta and warms the glass, for shuffle/repeat state.
-class _GlassTransportButton extends StatelessWidget {
-  final double size;
-  final IconData icon;
-  final double iconSize;
-  final String tooltip;
-  final bool active;
-  final VoidCallback onTap;
-
-  const _GlassTransportButton({
-    required this.size,
-    required this.icon,
-    required this.iconSize,
-    required this.tooltip,
-    this.active = false,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          onTap: onTap,
-          customBorder: const CircleBorder(),
-          child: Container(
-            width: size,
-            height: size,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  BttColors.textPrimary.withValues(alpha: 0.11),
-                  BttColors.textPrimary.withValues(alpha: 0.035),
-                ],
-              ),
-              border: Border.all(
-                color: active
-                    ? const Color(0xFFE0704F).withValues(alpha: 0.65)
-                    : BttColors.textPrimary.withValues(alpha: 0.16),
-              ),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x59000000),
-                  blurRadius: 24,
-                  offset: Offset(0, 12),
-                ),
-              ],
-            ),
-            child: Icon(
-              icon,
-              size: iconSize,
-              color: active ? const Color(0xFFE0704F) : BttColors.textPrimary,
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 
@@ -1232,7 +1460,7 @@ class _StreamDropletThumb extends SliderComponentShape {
     canvas.drawCircle(
       thumbCenter,
       9,
-      Paint()..color = Colors.white.withValues(alpha: 0.14),
+      Paint()..color = BtFlowColors.ivory.withValues(alpha: 0.14),
     );
     canvas.drawCircle(
       thumbCenter,

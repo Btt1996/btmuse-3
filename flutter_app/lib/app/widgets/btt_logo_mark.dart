@@ -14,7 +14,9 @@ class BttLogoMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final child = Image.asset(
-      'assets/images/app_logo.png',
+      // 4.2 audit: app_logo.png was byte-identical to btmus_icon.png —
+      // one copy in assets now, not two.
+      'assets/images/btmus_icon.png',
       width: size,
       height: size,
       fit: BoxFit.cover,

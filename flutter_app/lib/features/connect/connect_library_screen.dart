@@ -171,6 +171,41 @@ class _ConnectLibraryScreenState extends State<ConnectLibraryScreen> {
     }
   }
 
+  /// 4.2 (item 2): "Download all" — pulls every song in the list that is
+  /// not already on this phone, for every list (library, favourites,
+  /// queue, playlists). Loads any remaining pages first so "all" is the
+  /// whole list, not just the page on screen.
+  Future<void> _downloadAll() async {
+    if (_transferring || _mine) return;
+    if (_tracks.isEmpty) return;
+    try {
+      if (_page + 1 < _pages) {
+        setState(() => _loadingMore = true);
+        var guard = 0;
+        while (_page + 1 < _pages && guard++ < 50) {
+          await _loadPage(_page + 1);
+        }
+        if (mounted) setState(() => _loadingMore = false);
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingMore = false);
+    }
+    if (!mounted) return;
+    final toPull = _tracks
+        .where((t) => !(t.sha256.isNotEmpty && _localShas.contains(t.sha256)))
+        .toList();
+    if (toPull.isEmpty) {
+      _say('Everything in this list is already on this phone.');
+      return;
+    }
+    setState(() {
+      _selected
+        ..clear()
+        ..addEntries(toPull.map((t) => MapEntry(t.id, t)));
+    });
+    await _transfer();
+  }
+
   Future<void> _transfer() async {
     final tracks = _selected.values.toList();
     if (tracks.isEmpty || _transferring) return;
@@ -342,6 +377,16 @@ class _ConnectLibraryScreenState extends State<ConnectLibraryScreen> {
         else if (_mine)
           ..._localRows()
         else ...[
+          if (_tracks.isNotEmpty)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed:
+                    _transferring || _loadingMore ? null : () => unawaited(_downloadAll()),
+                icon: const Icon(Icons.download_rounded, size: 18),
+                label: Text('Download all (${_tracks.length})'),
+              ),
+            ),
           if (_tracks.isEmpty)
             _message(_query.isEmpty
                 ? 'Nothing here yet.'

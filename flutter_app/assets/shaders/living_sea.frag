@@ -4,7 +4,7 @@
 // drifting over a deep dark base (#0A0A09 / #141413), soft vignette,
 // fine static grain. Colours arrive as uniforms from the dominants
 // table (Ahmed's recipe: 52% dominant, 25% fixed ivory/neutral/
-// grey-brown never changing, 18% other palette, 5% Nintendo Red); the shader additionally
+// grey-brown never changing, 18% other palette, 5% crimson current); the shader additionally
 // desaturates and caps luminance so the sea can never become bright
 // paper (the v1 look Ahmed rejected).
 //
@@ -120,10 +120,10 @@ void main() {
   colour = mix(colour, deep, current * 0.62);        // 52% dominant body
   colour = mix(colour, pale, crest * 0.42);          // pale liquid crests
   colour = mix(colour, accentPale, accentField * 0.18); // 18% other palette
-  // 5% Nintendo Red (#E60012, pending Ahmed confirming hex; one token
-  // in SeaRecipe.nintendoRed + here): visible red accent field.
+  // 5% crimson current (#8B192E, SeaRecipe.crimsonAccent): visible red
+  // accent field. Nintendo Red remains unconfirmed and is never guessed.
   float redField = smoothstep(0.87, 0.98, g);
-  colour = mix(colour, vec3(0.902, 0.0, 0.071), redField * 0.72);
+  colour = mix(colour, vec3(0.545, 0.098, 0.180), redField * 0.72);
   colour += pale * pow(crest, 3.0) * 0.10;           // soft crest glow
 
   // Soft vignette.

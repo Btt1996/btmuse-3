@@ -36,6 +36,7 @@ import 'package:btmu/core/storage/local_database.dart';
 import 'package:btmu/data/models/playlist.dart';
 import 'package:btmu/data/models/track.dart';
 import 'package:btmu/data/repositories/library_repository.dart';
+import 'package:btmu/features/addons/addons_screen.dart';
 import 'package:btmu/features/connect/connect_screen.dart';
 import 'package:btmu/features/home/home_screen.dart';
 import 'package:btmu/features/import_center/import_center_screen.dart';
@@ -105,10 +106,15 @@ class _SeededHandler extends BttAudioHandler {
 }
 
 Future<void> _loadFonts() async {
-  final loader = FontLoader('btsansfont')
-    ..addFont(rootBundle.load('assets/fonts/btsansfont-Regular.ttf'))
-    ..addFont(rootBundle.load('assets/fonts/btsansfont-Bold.ttf'));
+  final loader = FontLoader('Inter')
+    ..addFont(rootBundle.load('assets/fonts/Inter-Regular.ttf'))
+    ..addFont(rootBundle.load('assets/fonts/Inter-Medium.ttf'))
+    ..addFont(rootBundle.load('assets/fonts/Inter-SemiBold.ttf'))
+    ..addFont(rootBundle.load('assets/fonts/Inter-Bold.ttf'));
   await loader.load();
+  final serif = FontLoader('InstrumentSerif')
+    ..addFont(rootBundle.load('assets/fonts/InstrumentSerif-Regular.ttf'));
+  await serif.load();
   await _loadMaterialIcons();
 }
 
@@ -127,10 +133,9 @@ Future<void> _loadMaterialIcons() async {
   // .../bin/cache/artifacts/engine/<platform>/flutter_tester
   var dir = File(Platform.resolvedExecutable).parent;
   for (var i = 0; i < 6; i++) {
-    candidates.add(
-        '${dir.path}/material_fonts/MaterialIcons-Regular.otf');
-    candidates.add(
-        '${dir.path}/artifacts/material_fonts/MaterialIcons-Regular.otf');
+    candidates.add('${dir.path}/material_fonts/MaterialIcons-Regular.otf');
+    candidates
+        .add('${dir.path}/artifacts/material_fonts/MaterialIcons-Regular.otf');
     candidates.add(
         '${dir.path}/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
     dir = dir.parent;
@@ -216,7 +221,9 @@ Widget _shell(
           body: Stack(children: [
             const ColoredBox(color: Color(0xFF0A0A09)),
             Positioned.fill(child: LivingSea(page: page, forceFallback: true)),
-            Padding(padding: const EdgeInsets.only(top: 40), child: screen),
+            Padding(
+                padding: const EdgeInsets.only(top: 78),
+                child: screen), // matches app shell lockup clearance
             Positioned.fill(
               child: SharbonOverlay(
                 engine: engine,
@@ -261,15 +268,22 @@ void main() {
     'home': () => _shell(SeaPage.home, const HomeScreen()),
     'library': () =>
         _shell(SeaPage.library, const LibraryScreen(), selectedTab: 1),
-    'import': () => _shell(SeaPage.importPage, const ImportCenterScreen(),
-        selectedTab: 2),
+    'import': () =>
+        _shell(SeaPage.importPage, const ImportCenterScreen(), selectedTab: 2),
     'connect': () => _shell(SeaPage.connect, const ConnectScreen()),
     'settings': () =>
         _shell(SeaPage.settings, const SettingsScreen(), selectedTab: 3),
-    'folded': () =>
-        _shell(SeaPage.library, const LibraryScreen(),
-            folded: true, playing: true, selectedTab: 1),
+    'folded': () => _shell(SeaPage.library, const LibraryScreen(),
+        folded: true, playing: true, selectedTab: 1),
     'player-playing': () => _shell(
+          SeaPage.player,
+          const FullScreenPlayer(),
+          playing: true,
+          showBar: false,
+          handler: _SeededHandler(playing: true),
+        ),
+    'addons': () => _shell(SeaPage.connect, const AddonsScreen()),
+    'player-closed': () => _shell(
           SeaPage.player,
           const FullScreenPlayer(),
           playing: true,
@@ -301,4 +315,130 @@ void main() {
           matchesGoldenFile('../../screenshots/btmus-4.0-${e.key}.png'));
     });
   }
+
+  testWidgets('golden 4.0 player-open (one button -> panel)', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_shell(
+      SeaPage.player,
+      const FullScreenPlayer(),
+      playing: true,
+      showBar: false,
+      handler: _SeededHandler(playing: true),
+    ));
+    await tester.pump(const Duration(milliseconds: 500));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    // Closed: one button, no four-option list.
+    expect(find.byKey(const ValueKey('player-options-button')), findsOneWidget);
+    expect(find.byKey(const ValueKey('player-options-panel')), findsNothing);
+    expect(find.text('Equaliser'), findsNothing);
+    // Ahmed: Lyrics pill where Scan data was; Scan data only in panel.
+    expect(find.byKey(const ValueKey('player-lyrics-button')), findsOneWidget);
+    expect(find.text('Scan data of song'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('player-options-button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    // Open: panel with all four functions.
+    expect(find.byKey(const ValueKey('player-options-panel')), findsOneWidget);
+    for (final label in ['Queue', 'Lyrics', 'Equaliser', 'Volume', 'Scan data of song']) {
+      expect(find.text(label), findsWidgets, reason: label);
+    }
+    await expectLater(find.byType(MaterialApp),
+        matchesGoldenFile('../../screenshots/btmus-4.0-player-open.png'));
+  });
+
+  testWidgets('golden 4.0 settings-bottom (Change icon last)', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+        _shell(SeaPage.settings, const SettingsScreen(), selectedTab: 3));
+    await tester.pump(const Duration(milliseconds: 500));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    // Ahmed 2026-12-25: Change icon is the last Settings option —
+    // scroll to the very bottom and prove nothing follows it.
+    await tester.scrollUntilVisible(find.text('Change icon'), 300,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -250));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('Change icon'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp),
+        matchesGoldenFile('../../screenshots/btmus-4.0-settings-bottom.png'));
+  });
+
+  testWidgets('golden 4.0 player-volume-line (left/right + gate)',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_shell(
+      SeaPage.player,
+      const FullScreenPlayer(),
+      playing: true,
+      showBar: false,
+      handler: _SeededHandler(playing: true),
+    ));
+    await tester.pump(const Duration(milliseconds: 500));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    // Ahmed: Volume very left, Lyrics right, same line.
+    final volumeBtn = find.byKey(const ValueKey('player-volume-button'));
+    final lyricsBtn = find.byKey(const ValueKey('player-lyrics-button'));
+    expect(volumeBtn, findsOneWidget);
+    expect(lyricsBtn, findsOneWidget);
+    expect(tester.getTopLeft(volumeBtn).dx,
+        lessThan(tester.getTopLeft(lyricsBtn).dx));
+    expect(
+        (tester.getCenter(volumeBtn).dy - tester.getCenter(lyricsBtn).dy)
+            .abs(),
+        lessThan(2));
+    expect(find.byKey(const ValueKey('player-volume-line')), findsNothing);
+    await tester.tap(volumeBtn);
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byKey(const ValueKey('player-volume-line')), findsOneWidget);
+    // Gate: locked by default — trying to cross 100% stays at 100%.
+    final slider = tester.widget<Slider>(
+        find.byKey(const ValueKey('player-volume-slider')));
+    expect(slider.max, 3.0);
+    slider.onChanged!(2.5);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Volume 100%'), findsOneWidget);
+    expect(find.textContaining('enable over 100% in Settings'),
+        findsOneWidget);
+    await expectLater(find.byType(MaterialApp),
+        matchesGoldenFile('../../screenshots/btmus-4.0-player-volume-open.png'));
+  });
+
+  testWidgets('golden 4.0 settings boost-over-100 toggle', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+        _shell(SeaPage.settings, const SettingsScreen(), selectedTab: 3));
+    await tester.pump(const Duration(milliseconds: 500));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('settings-boost-over-100-toggle')), 300,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 120));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('Allow volume over 100%'), findsOneWidget);
+    final toggle = tester.widget<Switch>(
+        find.byKey(const ValueKey('settings-boost-over-100-toggle')));
+    expect(toggle.value, isFalse);
+    await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile(
+            '../../screenshots/btmus-4.0-settings-boost-toggle.png'));
+  });
 }

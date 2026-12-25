@@ -27,6 +27,9 @@ const kModModuleTypes = {
   'source',
   'font',
   'charbon',
+  // 4.2 (item 5): an addon mini-app definition, imported through Import
+  // settings and added to the Addons menu.
+  'addon',
 };
 
 class ModException implements Exception {
@@ -183,6 +186,15 @@ class ModManifest {
     final layer = raw['layer'] as String? ?? (scripts.isEmpty ? 'A' : 'AB');
     if (layer != 'A' && layer != 'AB') {
       throw ModException('Unknown layer "$layer".');
+    }
+    // Btmus 4.2: scripts are gone (flutter_js removed). A package that
+    // declares scripted behaviour is rejected with a plain reason rather
+    // than silently installing an empty mod or pretending to run it.
+    if (scripts.isNotEmpty || layer == 'AB') {
+      throw const ModException(
+          'Scripted mods are not supported in Btmus 4.2: the JavaScript '
+          'engine was removed. Only declarative mods (Layer A: theme, '
+          'provider, screen, strings, charbon, font) can be installed.');
     }
     if (modules.isEmpty && scripts.isEmpty) {
       throw const ModException('Mod changes nothing: no modules, no scripts.');

@@ -75,6 +75,7 @@ class ConnectPlaybackState {
     this.shuffle = false,
     this.repeat = 'none',
     this.boost = 1.0,
+    this.volume = 1.0,
     this.index = -1,
     this.queueLength = 0,
   });
@@ -96,6 +97,9 @@ class ConnectPlaybackState {
 
   /// Btmus software Boost multiplier, 1.0–3.0. Never hardware volume.
   final double boost;
+
+  /// 4.2 (item 2): plain playback volume 0.0..1.0 (remote volume).
+  final double volume;
   final int index;
   final int queueLength;
 
@@ -119,6 +123,7 @@ class ConnectPlaybackState {
         'shuffle': shuffle,
         'repeat': repeat,
         'boost': boost,
+        'volume': volume,
         'index': index,
         'queueLength': queueLength,
       };
@@ -140,6 +145,8 @@ class ConnectPlaybackState {
         1.0,
         3.0,
       ),
+      volume: (j['volume'] is num ? (j['volume'] as num).toDouble() : 1.0)
+          .clamp(0.0, 1.0),
       index: asInt(j['index'], -1),
       queueLength: asInt(j['queueLength']).clamp(0, 1000000),
     );
@@ -156,15 +163,29 @@ class ConnectCommand {
     this.shuffle,
     this.repeat,
     this.boost,
+    this.volume,
+    this.trackId,
+    this.title,
   });
 
-  /// play | pause | next | previous | seek | shuffle | repeat | boost
+  /// play | pause | next | previous | seek | shuffle | repeat | boost | volume
+  /// | jamSync | jamFix | jamStart
   final String name;
   final String cmdId;
   final int? seekMs;
   final bool? shuffle;
   final String? repeat;
   final double? boost;
+
+  /// 4.2 (item 2): remote VOLUME for Connect. 0.0..1.0 of the peer's own
+  /// player volume (the handler's software software multiplier's plain,
+  /// non-boost volume). Never touches the peer's hardware volume.
+  final double? volume;
+
+  /// 4.2 Jam (item 3): track to play together (jamStart). [title] lets the
+  /// peer match the same song in its own library when ids differ.
+  final String? trackId;
+  final String? title;
 
   static const Set<String> names = {
     'play',
@@ -175,6 +196,14 @@ class ConnectCommand {
     'shuffle',
     'repeat',
     'boost',
+    'volume',
+    // 4.2 Jam (item 3): leader asks peers to report position / to seek
+    // to a target so the same song stays in sync on 2+ phones.
+    'jamSync',
+    'jamFix',
+    // 4.2 Jam (item 3): leader tells peers to play the SAME track from a
+    // position, so the same song starts on 2+ phones at once.
+    'jamStart',
   };
 
   Map<String, Object?> toJson() => {
@@ -184,6 +213,9 @@ class ConnectCommand {
         if (shuffle != null) 'shuffle': shuffle,
         if (repeat != null) 'repeat': repeat,
         if (boost != null) 'boost': boost,
+        if (volume != null) 'volume': volume,
+        if (trackId != null) 'trackId': trackId,
+        if (title != null) 'title': title,
       };
 
   static ConnectCommand? fromJson(Map<String, Object?> j) {
@@ -203,6 +235,17 @@ class ConnectCommand {
           : null,
       boost: j['boost'] is num
           ? (j['boost'] as num).toDouble().clamp(1.0, 3.0)
+          : null,
+      volume: j['volume'] is num
+          ? (j['volume'] as num).toDouble().clamp(0.0, 1.0)
+          : null,
+      trackId: j['trackId'] is String && (j['trackId'] as String).isNotEmpty
+          ? (j['trackId'] as String).substring(
+              0, min((j['trackId'] as String).length, 128))
+          : null,
+      title: j['title'] is String && (j['title'] as String).isNotEmpty
+          ? (j['title'] as String).substring(
+              0, min((j['title'] as String).length, 300))
           : null,
     );
   }

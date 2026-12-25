@@ -5,7 +5,7 @@
 // wider top-right) poured in Ahmed's proportions over a dark base —
 // ~52% one dominant BT liquid, ~25% the fixed pale ivory/grey-brown
 // liquid at low strength, ~18% a second palette liquid pooled in one
-// corner, ~2% a tiny Nintendo Red droplet — with a highlight sheen
+// corner, ~2% a tiny crimson (#8B192E) droplet — with a highlight sheen
 // top-left and a tiny white music note painted at the centre (a path,
 // never a font glyph, so goldens cannot tofu). Never bright paper:
 // no palette is ivory-dominant, the pale liquid only ever softens.
@@ -35,7 +35,7 @@ import 'package:btmu/app/theme/btt_theme.dart';
 /// the second palette liquid pooled in one corner (~18%), and
 /// [light] tints the player's room glow. The fixed pale liquid
 /// (~25%) and the red droplet (~5%) are the same on every island:
-/// [kBttFixedPaleLiquid] and [kBttNintendoRed].
+/// [kBttFixedPaleLiquid] and [kBttCrimsonCurrent].
 class BttArtPalette {
   final Color deep;
   final Color mid;
@@ -50,10 +50,10 @@ class BttArtPalette {
 /// poured at low strength over ~25% of it. Never changes per song.
 const kBttFixedPaleLiquid = Color(0xFFE5E1D6);
 
-/// The red liquid current (~5% of every island, never a drop/badge). Nintendo Red,
-/// pending Ahmed's hex confirmation — change this one token and
-/// every island follows.
-const kBttNintendoRed = Color(0xFFE60012);
+/// The crimson liquid current (~5% of every island, never a
+/// drop/badge): BtFlowColors.crimsonBright #8B192E, the alternate-icon
+/// red. Change this one token and every island follows.
+const kBttCrimsonCurrent = Color(0xFF8B192E);
 
 /// The BT liquid set from design v2 — terracotta, BT blue, night
 /// harbour, warm brown, steel pale blue — combined dominant-first,
@@ -62,18 +62,18 @@ const kBttNintendoRed = Color(0xFFE60012);
 /// the pairings without ever leaving the BT palette.
 const bttArtPalettes = <BttArtPalette>[
   // Terracotta dominant, BT blue pooled in the corner (cov-terra).
-  BttArtPalette(Color(0xFF5F2317), Color(0xFFC04D36), Color(0xFFE0704F),
-      Color(0xFF006491), Color(0xFFF3C6B4)),
+  BttArtPalette(Color(0xFF5F2317), Color(0xFFC04D36), Color(0xFFD51240),
+      Color(0xFF6D2797), Color(0xFFF3C6B4)),
   // BT blue dominant, terracotta pooled low (cov-blue).
-  BttArtPalette(Color(0xFF06384D), Color(0xFF006491), Color(0xFF2A9BC4),
+  BttArtPalette(Color(0xFF06384D), Color(0xFF6D2797), Color(0xFF2A9BC4),
       Color(0xFFC04D36), Color(0xFFBFE9F7)),
   // Night harbour dominant, bright BT blue in the corner; the pale
   // fixed liquid carries the moonlight cov-night had as its accent.
   BttArtPalette(Color(0xFF101010), Color(0xFF06384D), Color(0xFF0D6D99),
-      Color(0xFF1282AF), Color(0xFFBFE9F7)),
+      Color(0xFF9B2D86), Color(0xFFBFE9F7)),
   // Warm brown dominant, BT blue accent.
   BttArtPalette(Color(0xFF2E2620), Color(0xFF6B5B4A), Color(0xFF9A8871),
-      Color(0xFF006491), Color(0xFFE5E1D6)),
+      Color(0xFF6D2797), Color(0xFFE5E1D6)),
   // Steel pale-blue dominant (deepened, never paper), terracotta.
   BttArtPalette(Color(0xFF23485E), Color(0xFF4E86A8), Color(0xFF8CBED4),
       Color(0xFFC04D36), Color(0xFFDFF3FA)),
@@ -81,16 +81,16 @@ const bttArtPalettes = <BttArtPalette>[
   BttArtPalette(Color(0xFF6E2A1B), Color(0xFFD96A4A), Color(0xFFF0A58C),
       Color(0xFF06384D), Color(0xFFFFE3D6)),
   // Bright BT blue dominant, lit terracotta accent.
-  BttArtPalette(Color(0xFF06384D), Color(0xFF1282AF), Color(0xFF57B6D9),
-      Color(0xFFE0704F), Color(0xFFDFF3FA)),
+  BttArtPalette(Color(0xFF06384D), Color(0xFF9B2D86), Color(0xFFB56CE0),
+      Color(0xFFD51240), Color(0xFFDFF3FA)),
   // Night harbour dominant, terracotta ember in the corner.
   BttArtPalette(Color(0xFF0A0A09), Color(0xFF06384D), Color(0xFF0D6D99),
-      Color(0xFFE0704F), Color(0xFFBFE9F7)),
+      Color(0xFFD51240), Color(0xFFBFE9F7)),
   // Dark warm brown dominant, pale-blue accent.
   BttArtPalette(Color(0xFF241C16), Color(0xFF57493A), Color(0xFF8A7967),
-      Color(0xFF57B6D9), Color(0xFFE5E1D6)),
+      Color(0xFFB56CE0), Color(0xFFE5E1D6)),
   // Deep terracotta dominant, pale-blue accent.
-  BttArtPalette(Color(0xFF4A1E12), Color(0xFFA8432E), Color(0xFFE0704F),
+  BttArtPalette(Color(0xFF4A1E12), Color(0xFFA8432E), Color(0xFFD51240),
       Color(0xFF8CBED4), Color(0xFFF3C6B4)),
 ];
 
@@ -482,13 +482,23 @@ class BttArtworkRoom extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
+          // 4.2 performance: the room behind the player used to wrap the
+          // cover in a live 28 px ImageFiltered blur — re-rasterised on
+          // every frame while the sheet drags on an A12. The cover is
+          // decoded at 64 px and then composited as a low-opacity wash
+          // over the liquid gradient: same colour, no per-frame blur cost.
+          liquidRoom(),
           if (cover != null)
-            ImageFiltered(
-              imageFilter: ui.ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-              child: cover,
-            )
-          else
-            liquidRoom(),
+            Opacity(
+              opacity: 0.38,
+              child: ImageFiltered(
+                // Small raster only (64 px decode, scaled up) — static,
+                // cached by the RepaintBoundary, never full-res.
+                imageFilter: ui.ImageFilter.blur(
+                    sigmaX: 6, sigmaY: 6, tileMode: TileMode.decal),
+                child: cover,
+              ),
+            ),
           DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -538,7 +548,7 @@ class _RoomWavesPainter extends CustomPainter {
       canvas.drawPath(path, Paint()..color = color);
     }
 
-    band(size.height * 0.52, 42, const Color(0x59006491));
+    band(size.height * 0.52, 42, const Color(0x596D2797));
     band(size.height * 0.70, 36, const Color(0x47C04D36));
     band(size.height * 0.86, 30, const Color(0x8C0A0A09));
   }
@@ -568,7 +578,7 @@ class BttArtworkPainter extends CustomPainter {
 
     // The pour, in Ahmed's proportions over a dark base:
     // 52% dominant liquid, 25% fixed pale liquid at low strength,
-    // 18% second palette liquid, 5% Nintendo Red droplet. The
+    // 18% second palette liquid, 5% crimson (#8B192E) droplet. The
     // fields overlap and dissolve into each other, so the weights
     // read as masses of liquid, not as hard-edged shares.
 
@@ -665,7 +675,7 @@ class BttArtworkPainter extends CustomPainter {
         ).createShader(sheenRect),
     );
 
-    // Nintendo Red (~5%): a liquid current streaming through the
+    // crimson (#8B192E) (~5%): a liquid current streaming through the
     // island, never a literal drop or badge. Seeded entry height,
     // wavy path, soft edges dissolving into the pour.
     final droplet = style.dropletCentre;
@@ -682,10 +692,10 @@ class BttArtworkPainter extends CustomPainter {
         ..strokeWidth = minDim * 0.052
         ..maskFilter = MaskFilter.blur(BlurStyle.normal, minDim * 0.045)
         ..shader = LinearGradient(colors: [
-          kBttNintendoRed.withValues(alpha: 0),
-          kBttNintendoRed.withValues(alpha: 0.72),
+          kBttCrimsonCurrent.withValues(alpha: 0),
+          kBttCrimsonCurrent.withValues(alpha: 0.72),
           const Color(0xFFFF6B5E).withValues(alpha: 0.75),
-          kBttNintendoRed.withValues(alpha: 0),
+          kBttCrimsonCurrent.withValues(alpha: 0),
         ], stops: const [
           0,
           0.35,

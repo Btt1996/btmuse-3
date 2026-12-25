@@ -1,7 +1,7 @@
 name: btmu
-description: "Btmus 4.0 by Taboubi Ahmed — official BT rebrand. Living sea, Sharbon, your files, Telegram import, playlist match, Connect."
+description: "Btmus 4.2 by Taboubi Ahmed — official BT rebrand. Living sea, Sharbon, your files, Telegram import, playlist match, Connect, Jam, Addons."
 publish_to: "none"
-version: 4.0.0+36
+version: 4.2.0+37
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -12,7 +12,6 @@ dependencies:
     sdk: flutter
   cupertino_icons: ^1.0.8
   flutter_riverpod: ^2.6.1
-  google_fonts: ^6.2.1
   dio: ^5.7.0
   sqflite: ^2.4.1
   path_provider: ^2.1.5
@@ -29,7 +28,7 @@ dependencies:
   video_player: ^2.14.1
   url_launcher: ^6.3.1
   archive: ^3.6.1
-  flutter_js: ^0.8.7
+  cryptography: ^2.9.0
 
 dev_dependencies:
   flutter_test:
@@ -45,8 +44,19 @@ flutter:
   shaders:
     - assets/shaders/living_sea.frag
   fonts:
-    - family: btsansfont
+    # Ahmed 2026-12-25: premium music pairing, btfontbeja removed.
+    # Big titles (song names/headings): Instrument Serif (OFL).
+    # Small titles/body/labels: Inter (OFL). Font changer scope
+    # (whole/small/big) still overrides via custom font import.
+    - family: Inter
       fonts:
-        - asset: assets/fonts/btsansfont-Regular.ttf
-        - asset: assets/fonts/btsansfont-Bold.ttf
+        - asset: assets/fonts/Inter-Regular.ttf
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
           weight: 700
+    - family: InstrumentSerif
+      fonts:
+        - asset: assets/fonts/InstrumentSerif-Regular.ttf

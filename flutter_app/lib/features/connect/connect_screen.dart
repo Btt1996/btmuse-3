@@ -23,6 +23,7 @@ import 'connect_node.dart';
 import 'connect_providers.dart';
 import 'connect_remote_screen.dart';
 import 'connect_service.dart';
+import 'jam_screen.dart';
 
 class ConnectScreen extends ConsumerWidget {
   const ConnectScreen({super.key});
@@ -260,9 +261,11 @@ class _ConnectBodyState extends State<_ConnectBody> {
           color: BttColors.textSecondary, fontSize: 13.5, height: 1.45));
 
   List<Widget> _setup(TextTheme text) => [
-        _note('Generate an ID on one phone, then enter the same ID on the '
-            'other. That is the whole pairing — after that they reconnect '
-            'on their own whenever both are reachable.'),
+        _note('Device pairing works between any two devices — two '
+            'iPhones, two Androids, or one of each. Generate an ID on one '
+            'device, then enter the same ID on the other. That is the '
+            'whole pairing — after that they reconnect on their own '
+            'whenever both are reachable.'),
         const SizedBox(height: BttSpacing.s16),
         FilledButton(
           onPressed: () => unawaited(service.setId(generateConnectId())),
@@ -513,7 +516,7 @@ class _ConnectBodyState extends State<_ConnectBody> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Share my library with paired phones',
+                    Text('Share my library with paired devices',
                         style: text.titleMedium),
                     const SizedBox(height: 4),
                     _note('Only a phone with your permanent ID can browse, '
@@ -629,6 +632,14 @@ class _ConnectBodyState extends State<_ConnectBody> {
               ),
             ],
           ),
+          const SizedBox(height: BttSpacing.s8),
+          // 4.2 (item 3): Jam — sync checker + drift fixer across phones.
+          OutlinedButton.icon(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => JamScreen(service: service))),
+            icon: const Icon(Icons.waves_rounded, size: 17),
+            label: const Text('Jam · sync phones'),
+          ),
           if (!canLibrary) ...[
             const SizedBox(height: BttSpacing.s8),
             Text(
@@ -684,7 +695,7 @@ class _DottedLinkPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
       ..color = live
-          ? const Color(0xFF7FD0EE).withValues(alpha: 0.85)
+          ? const Color(0xFFFF9BB0).withValues(alpha: 0.85)
           : const Color(0xFFFAF9F5).withValues(alpha: 0.45)
       ..style = PaintingStyle.fill;
     // Quadratic curve dipping between the cards, dots along it.
@@ -781,7 +792,7 @@ enum V2Island { blue, terra, ivory, night }
 ///
 /// Colour proportions (Ahmed, 2026-12-17): 52% dominant liquid /
 /// 25% fixed ivory-neutral-grey-brown / 18% other palette colour /
-/// 5% Nintendo Red #E60012 as a liquid current in the pour. Dark base
+/// 5% crimson (#8B192E) #8B192E as a liquid current in the pour. Dark base
 /// stays dark — the ivory band is a muted neutral, never bright
 /// paper. Radial stops carry the proportions across the disc.
 class V2IslandDisc extends StatelessWidget {
@@ -798,9 +809,9 @@ class V2IslandDisc extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (dominant, accent) = switch (kind) {
-      V2Island.blue => (const Color(0xFF006491), const Color(0xFFC04D36)),
-      V2Island.terra => (const Color(0xFFC04D36), const Color(0xFF006491)),
-      V2Island.ivory => (const Color(0xFFB8AE9C), const Color(0xFF006491)),
+      V2Island.blue => (const Color(0xFF6D2797), const Color(0xFFC04D36)),
+      V2Island.terra => (const Color(0xFFC04D36), const Color(0xFF6D2797)),
+      V2Island.ivory => (const Color(0xFFB8AE9C), const Color(0xFF6D2797)),
       V2Island.night => (const Color(0xFF06384D), const Color(0xFFC04D36)),
     };
     // Fixed 25% neutral: ivory -> grey-brown, same on every disc.
@@ -828,7 +839,7 @@ class V2IslandDisc extends StatelessWidget {
             neutralLight,
             neutralDark,
             accent,
-            const Color(0xFFE60012),
+            const Color(0xFF8B192E),
           ],
           stops: const [0, 0.52, 0.68, 0.77, 0.95, 1.0],
         ),
@@ -868,7 +879,7 @@ class V2IslandDisc extends StatelessWidget {
                     : Colors.white,
               ),
             ),
-            // The 2%: one tiny Nintendo Red dot, nothing more.
+            // The 2%: one tiny crimson (#8B192E) dot, nothing more.
           ],
         ),
       ),
@@ -889,12 +900,12 @@ class V2Pill extends StatelessWidget {
       decoration: BoxDecoration(
         color: terra
             ? const Color(0xFFC04D36).withValues(alpha: 0.32)
-            : const Color(0xFF1282AF).withValues(alpha: 0.28),
+            : const Color(0xFF9B2D86).withValues(alpha: 0.28),
         borderRadius: BorderRadius.circular(999),
         border: Border.all(
           color: terra
-              ? const Color(0xFFE0704F).withValues(alpha: 0.5)
-              : const Color(0xFF7FD0EE).withValues(alpha: 0.45),
+              ? const Color(0xFFD51240).withValues(alpha: 0.5)
+              : const Color(0xFFFF9BB0).withValues(alpha: 0.45),
         ),
       ),
       child: Text(

@@ -44,8 +44,18 @@ final class AudioEnginePlugin: NSObject, FlutterPlugin {
   private var positionTimer: Timer?
   private var crossfadeTimer: Timer?
   private var isCrossfading = false
+  /// Incoming track's duration + elapsed time during an active crossfade.
+  /// Position snapshots emitted while isCrossfading report the INCOMING
+  /// track (elapsed into the fade, its full duration), not the outgoing
+  /// one — otherwise Dart sees the old track's end for the new title and
+  /// re-triggers the fade.
+  private var crossfadeNextDuration: Double = 0.0
+  private var crossfadeElapsed: Double = 0.0
 
   private var currentGainMultiplier: Double = 1.0
+  /// 4.2 (item 2): plain player volume 0.0..1.0 (Connect remote volume),
+  /// applied on the main mixer after the boost/limiter chain.
+  private var playbackVolume: Double = 1.0
   private var limiterEnabled: Bool = true
   private var normalizeVolume: Bool = true
   private var eqPreset: String = "Balanced"
@@ -198,6 +208,7 @@ final class AudioEnginePlugin: NSObject, FlutterPlugin {
   private func applyAudioSettings(args: [String: Any], result: @escaping FlutterResult) {
     ensureEngineGraph()
     currentGainMultiplier = max(0.0, min(3.0, (args["volumeMultiplier"] as? Double) ?? 1.0))
+    playbackVolume = max(0.0, min(1.0, (args["playbackVolume"] as? Double) ?? 1.0))
     limiterEnabled = (args["limiterEnabled"] as? Bool) ?? true
     normalizeVolume = (args["normalizeVolume"] as? Bool) ?? true
     eqPreset = (args["eqPreset"] as? String) ?? "Balanced"
@@ -264,10 +275,10 @@ final class AudioEnginePlugin: NSObject, FlutterPlugin {
     // neuters it via threshold 18 dB / headroom 40 dB; the node itself is never
     // bypassed).
     let (rawBoostDb, normDb, boostDb, overallGainDb) = currentGainValues()
-    if currentGainMultiplier <= 0.0001 {
+    if currentGainMultiplier <= 0.0001 || playbackVolume <= 0.0001 {
       engine.mainMixerNode.outputVolume = 0.0
     } else {
-      engine.mainMixerNode.outputVolume = 1.0
+      engine.mainMixerNode.outputVolume = Float(playbackVolume)
     }
 
     let au = dynamicsNode.audioUnit
@@ -570,6 +581,8 @@ final class AudioEnginePlugin: NSObject, FlutterPlugin {
 
       crossfadeFile = nextFile
       isCrossfading = true
+      crossfadeNextDuration = nextDuration
+      crossfadeElapsed = 0.0
 
       incoming.scheduleSegment(
         nextFile,
@@ -600,6 +613,7 @@ final class AudioEnginePlugin: NSObject, FlutterPlugin {
         }
         step += 1
         let t = min(1.0, Double(step) / Double(max(1, totalSteps)))
+        self.crossfadeElapsed = min(nextDuration, Double(step) * 0.05)
         // Equal-power sinusoidal crossfade
         outgoing.volume = Float(cos(t * Double.pi * 0.5))
         incoming.volume = Float(sin(t * Double.pi * 0.5))
@@ -607,6 +621,7 @@ final class AudioEnginePlugin: NSObject, FlutterPlugin {
         if t >= 1.0 {
           timer.invalidate()
           outgoing.stop()
+          outgoing.volume = 1.0
           incoming.volume = 1.0
           self.useDeckAAsPrimary.toggle()
           self.primaryFile = nextFile
@@ -615,9 +630,19 @@ final class AudioEnginePlugin: NSObject, FlutterPlugin {
           self.activeTrackDurationSec = nextDuration
           self.activeTrackId = nextTrackId
           self.isCrossfading = false
+          self.crossfadeNextDuration = 0.0
+          self.crossfadeElapsed = 0.0
           self.didCompleteCurrentTrack = false
           self.isPlayingState = true
           self.startPositionTimer()
+          // Dart keeps its own isCrossfading latch until this arrives —
+          // clearing it at call time re-triggered startCrossfade every
+          // 0.5 s position tick and restarted the incoming track.
+          self.channel?.invokeMethod("onCrossfadeCompleted", arguments: [
+            "trackId": nextTrackId ?? "",
+            "durationSeconds": nextDuration
+          ])
+          self.emitPositionSnapshot()
         }
       }
       result(["durationSeconds": nextDuration])
@@ -654,6 +679,16 @@ final class AudioEnginePlugin: NSObject, FlutterPlugin {
   }
 
   private func emitPositionSnapshot() {
+    if isCrossfading {
+      channel?.invokeMethod("onNativePosition", arguments: [
+        "positionSeconds": crossfadeElapsed,
+        "durationSeconds": crossfadeNextDuration,
+        "isPlaying": true,
+        "processingState": "ready",
+        "crossfading": true
+      ])
+      return
+    }
     channel?.invokeMethod("onNativePosition", arguments: [
       "positionSeconds": currentElapsedSeconds(),
       "durationSeconds": activeTrackDurationSec,
@@ -663,7 +698,8 @@ final class AudioEnginePlugin: NSObject, FlutterPlugin {
       // BttAudioHandler._emitNativePlaybackState must map this onto
       // AudioProcessingState instead of its current constant
       // AudioProcessingState.ready (see the getNativePlaybackState docs).
-      "processingState": nativeProcessingState()
+      "processingState": nativeProcessingState(),
+      "crossfading": false
     ])
   }
 
@@ -882,9 +918,9 @@ final class AudioEnginePlugin: NSObject, FlutterPlugin {
     }
     activeTrackId = trackId
 
-    let title = (args["title"] as? String) ?? "Btt Music"
+    let title = (args["title"] as? String) ?? "Btmus"
     let artist = (args["artist"] as? String) ?? "Unknown Artist"
-    let album = (args["album"] as? String) ?? "Btt Music"
+    let album = (args["album"] as? String) ?? "Btmus"
     let isPlaying = (args["isPlaying"] as? Bool) ?? false
     let position = (args["positionSeconds"] as? Double) ?? 0.0
     let duration = (args["durationSeconds"] as? Double) ?? 0.0

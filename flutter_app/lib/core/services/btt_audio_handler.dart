@@ -78,6 +78,27 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   Timer? _checkpointTimer;
 
+  /// EarPods burst tracking (4.2, Ahmed item 8): a rapid double-click
+  /// stream (next) or triple-click stream (previous) must keep skipping
+  /// like Spotify instead of being swallowed by the "position > 4 s =
+  /// restart track" rule. Two remote skips closer than [_skipBurstGap]
+  /// form one continuous burst; `_lastSkipWasPrevious` remembers which
+  /// direction the burst is travelling.
+  static const Duration _skipBurstGap = Duration(milliseconds: 900);
+  DateTime? _lastRemoteSkipAt;
+  bool _lastRemoteSkipWasPrevious = false;
+
+  bool _inRemoteSkipBurst({required bool previous}) {
+    final last = _lastRemoteSkipAt;
+    final now = DateTime.now();
+    final continuing = last != null &&
+        now.difference(last) <= _skipBurstGap &&
+        _lastRemoteSkipWasPrevious == previous;
+    _lastRemoteSkipAt = now;
+    _lastRemoteSkipWasPrevious = previous;
+    return continuing;
+  }
+
   /// Android earphone-button press counter (3.2). Built lazily on the
   /// first Android media press; iOS never touches it.
   EarphoneClickCounter? _earphoneClicks;
@@ -85,27 +106,33 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   StreamSubscription<Duration>? _posSub;
   StreamSubscription<PlayerState>? _stateSub;
 
-  final StreamController<Track?> _currentTrackController = StreamController<Track?>.broadcast();
-  final StreamController<AudioSettings> _settingsController = StreamController<AudioSettings>.broadcast();
+  final StreamController<Track?> _currentTrackController =
+      StreamController<Track?>.broadcast();
+  final StreamController<AudioSettings> _settingsController =
+      StreamController<AudioSettings>.broadcast();
 
   /// The queue, in play order, for the UI ("Up Next"). Emitted on every
   /// queue mutation (add / remove / move / clear / replace) and on
   /// restore. The audio_service `queue` stream is fed the same list by
   /// [_publishQueue].
-  final StreamController<List<Track>> _queueController = StreamController<List<Track>>.broadcast();
+  final StreamController<List<Track>> _queueController =
+      StreamController<List<Track>>.broadcast();
   Stream<List<Track>> get queueStream => _queueController.stream;
 
   /// Playback failures the UI can show (Phase 3, C-4): missing files,
   /// failed native play/resume/seek/crossfade, failed restores. Nothing
   /// in this handler fails silently any more — a failure is logged
   /// (debugPrint) AND emitted here.
-  final StreamController<AppFailure> _playbackErrorController = StreamController<AppFailure>.broadcast();
+  final StreamController<AppFailure> _playbackErrorController =
+      StreamController<AppFailure>.broadcast();
   Stream<AppFailure> get playbackErrors => _playbackErrorController.stream;
 
   Stream<Track?> get currentTrackStream => _currentTrackController.stream;
   Stream<AudioSettings> get settingsStream => _settingsController.stream;
   Track? get currentTrack =>
-      (_currentIndex >= 0 && _currentIndex < _trackQueue.length) ? _trackQueue[_currentIndex] : null;
+      (_currentIndex >= 0 && _currentIndex < _trackQueue.length)
+          ? _trackQueue[_currentIndex]
+          : null;
   List<Track> get currentTracks => List.unmodifiable(_trackQueue);
   AudioSettings get audioSettings => _audioSettings;
   bool get isShuffleEnabled => _shuffle;
@@ -118,7 +145,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   // `queueRepository` is optional so existing call sites
   // (`main.dart`: `BttAudioHandler(libraryRepo, store)`) keep compiling;
   // it defaults to the app's LocalDatabase, matching LibraryRepository.
-  BttAudioHandler(this._libraryRepo, this._store, {QueueRepository? queueRepository})
+  BttAudioHandler(this._libraryRepo, this._store,
+      {QueueRepository? queueRepository})
       : _queueRepo = queueRepository ?? QueueRepository(LocalDatabase.instance);
 
   Future<void> initialize() async {
@@ -159,6 +187,22 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
             unawaited(_handleTrackCompletion());
           }
         },
+        onCrossfadeCompleted: (trackId, durationSec) {
+          // 4.2 crossfade fix: the HW crossfade is only finished when
+          // the native side says so. Until then the Dart latch stays
+          // set, so the 0.5 s position ticks can never re-trigger a
+          // second startCrossfade (which used to restart the incoming
+          // track every half second and make the fade stutter).
+          _isCrossfading = false;
+          _nativePosition = Duration.zero;
+          if (durationSec > 0) {
+            _nativeDuration =
+                Duration(milliseconds: (durationSec * 1000).round());
+          }
+          _nativePlaying = true;
+          _setProcessingState(AudioProcessingState.ready);
+          _emitNativePlaybackState();
+        },
       );
     } else {
       _attachPlayerListeners(_primaryPlayer);
@@ -191,7 +235,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
     _checkpointTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       final track = currentTrack;
-      final isPlaying = _useNativeIosEngine ? _nativePlaying : _primaryPlayer.playing;
+      final isPlaying =
+          _useNativeIosEngine ? _nativePlaying : _primaryPlayer.playing;
       final posMs = _useNativeIosEngine
           ? _nativePosition.inMilliseconds
           : _primaryPlayer.position.inMilliseconds;
@@ -236,7 +281,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
           _repeatMode = _repeatModeFromName(saved.repeatMode);
           _sourceLabel = saved.sourceLabel;
           _rebuildTraversal();
-          final restorePos = Duration(milliseconds: saved.positionMs.clamp(0, 36000000));
+          final restorePos =
+              Duration(milliseconds: saved.positionMs.clamp(0, 36000000));
           _nativePosition = restorePos;
           // Persist the pruned queue (dropped entries do not come back).
           _publishQueue(positionMs: saved.positionMs);
@@ -295,7 +341,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       _currentTrackController.add(track);
       mediaItem.add(_toMediaItem(track));
 
-      final restorePos = Duration(milliseconds: checkpoint.positionMs.clamp(0, 36000000));
+      final restorePos =
+          Duration(milliseconds: checkpoint.positionMs.clamp(0, 36000000));
       await _prepareCurrentTrackPaused(position: restorePos);
     } catch (e) {
       // C-4: log the failure instead of swallowing it silently.
@@ -305,7 +352,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   /// Prepares the current track paused at [position] (restore path and
   /// removing-the-current-track path). Never auto-plays.
-  Future<void> _prepareCurrentTrackPaused({Duration position = Duration.zero}) async {
+  Future<void> _prepareCurrentTrackPaused(
+      {Duration position = Duration.zero}) async {
     final track = currentTrack;
     if (track == null) return;
     if (_useNativeIosEngine) {
@@ -318,7 +366,9 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       );
       _nativePosition = position;
       _nativeDuration = Duration(
-        milliseconds: ((res?.durationSeconds ?? track.durationSeconds.toDouble()) * 1000).round(),
+        milliseconds:
+            ((res?.durationSeconds ?? track.durationSeconds.toDouble()) * 1000)
+                .round(),
       );
       _nativePlaying = false;
       if (res == null) {
@@ -331,7 +381,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       _setProcessingState(_processingStateFromNative(res?.processingState));
       _emitNativePlaybackState();
     } else {
-      await _primaryPlayer.setAudioSource(AudioSource.file(track.localFilePath));
+      await _primaryPlayer
+          .setAudioSource(AudioSource.file(track.localFilePath));
       await _primaryPlayer.seek(position);
     }
   }
@@ -425,7 +476,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _processingState = state;
   }
 
-  void _reportPlaybackError(String message, {String code = 'playback_error', Track? track}) {
+  void _reportPlaybackError(String message,
+      {String code = 'playback_error', Track? track}) {
     debugPrint('BttAudioHandler: $message');
     if (!_playbackErrorController.isClosed) {
       _playbackErrorController.add(AppFailure(message, code: code));
@@ -440,11 +492,13 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
           _nativePlaying ? MediaControl.pause : MediaControl.play,
           MediaControl.skipToNext,
         ],
-        // Only `seek` is advertised: `seekForward` / `seekBackward`
-        // (±15 s) have no implementation anywhere in the handler, so
-        // advertising them would offer a dead lock-screen button (C-1).
+        // EarPods (Ahmed): double-press-hold = continuous forward,
+        // triple-press-hold = continuous back, like Spotify. iOS maps
+        // those holds to seekForward/seekBackward remote commands.
         systemActions: const {
           MediaAction.seek,
+          MediaAction.seekForward,
+          MediaAction.seekBackward,
         },
         processingState: _processingState,
         playing: _nativePlaying,
@@ -453,7 +507,9 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         speed: _audioSettings.playbackSpeed,
         queueIndex: _currentIndex >= 0 ? _currentIndex : 0,
         repeatMode: _repeatMode,
-        shuffleMode: _shuffle ? AudioServiceShuffleMode.all : AudioServiceShuffleMode.none,
+        shuffleMode: _shuffle
+            ? AudioServiceShuffleMode.all
+            : AudioServiceShuffleMode.none,
       ),
     );
   }
@@ -472,7 +528,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         crossfadeEnabled: _audioSettings.crossfadeEnabled,
         isPlaying: player.playing,
         isCrossfading: _isCrossfading,
-        remaining: player.duration == null ? Duration.zero : player.duration! - pos,
+        remaining:
+            player.duration == null ? Duration.zero : player.duration! - pos,
         duration: player.duration ?? Duration.zero,
         crossfadeSeconds: _audioSettings.crossfadeSeconds,
         queueLength: _trackQueue.length,
@@ -482,7 +539,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     });
 
     _stateSub = player.playerStateStream.listen((state) {
-      if (state.processingState == ProcessingState.completed && !_isCrossfading) {
+      if (state.processingState == ProcessingState.completed &&
+          !_isCrossfading) {
         unawaited(_handleTrackCompletion());
       }
     });
@@ -526,7 +584,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     unawaited(_persistQueue());
   }
 
-  Future<void> setTrackQueueAndPlay(List<Track> tracks, {int initialIndex = 0, String? sourceLabel}) async {
+  Future<void> setTrackQueueAndPlay(List<Track> tracks,
+      {int initialIndex = 0, String? sourceLabel}) async {
     _trackQueue = List<Track>.from(tracks);
     _sourceLabel = sourceLabel;
     _rebuildTraversal();
@@ -578,7 +637,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   Future<void> removeFromQueue(int index) async {
     if (index < 0 || index >= _trackQueue.length) return;
     final wasCurrent = index == _currentIndex;
-    final wasPlaying = _useNativeIosEngine ? _nativePlaying : _primaryPlayer.playing;
+    final wasPlaying =
+        _useNativeIosEngine ? _nativePlaying : _primaryPlayer.playing;
     _trackQueue.removeAt(index);
     if (_trackQueue.isEmpty) {
       _currentIndex = -1;
@@ -593,7 +653,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       return;
     }
     if (wasCurrent) {
-      final nextIdx = index < _trackQueue.length ? index : _trackQueue.length - 1;
+      final nextIdx =
+          index < _trackQueue.length ? index : _trackQueue.length - 1;
       _currentIndex = nextIdx;
       _rebuildTraversal();
       if (wasPlaying) {
@@ -715,13 +776,16 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       }
       _nativePosition = Duration.zero;
       _nativeDuration = Duration(
-        milliseconds: ((res.durationSeconds ?? track.durationSeconds.toDouble()) * 1000).round(),
+        milliseconds:
+            ((res.durationSeconds ?? track.durationSeconds.toDouble()) * 1000)
+                .round(),
       );
       _nativePlaying = res.playing;
       _setProcessingState(_processingStateFromNative(res.processingState));
       _emitNativePlaybackState();
     } else {
-      await _primaryPlayer.setAudioSource(AudioSource.file(track.localFilePath));
+      await _primaryPlayer
+          .setAudioSource(AudioSource.file(track.localFilePath));
       await _primaryPlayer.setSpeed(_audioSettings.playbackSpeed);
       _applyEffectiveVolume(_audioSettings);
       await _primaryPlayer.play();
@@ -737,7 +801,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       position: Duration.zero,
       duration: _useNativeIosEngine
           ? _nativeDuration
-          : (_primaryPlayer.duration ?? Duration(seconds: track.durationSeconds)),
+          : (_primaryPlayer.duration ??
+              Duration(seconds: track.durationSeconds)),
     );
   }
 
@@ -750,7 +815,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   /// through the un-tried entries). If no playable track remains, the
   /// queue ends ([_endQueue]).
   Future<void> _playNextPlayableAfter({required Set<int> triedIndices}) async {
-    var candidate = _traversal.next(wrap: _repeatMode == AudioServiceRepeatMode.all);
+    var candidate =
+        _traversal.next(wrap: _repeatMode == AudioServiceRepeatMode.all);
     while (candidate != null && !triedIndices.contains(candidate)) {
       triedIndices.add(candidate);
       final track = _trackQueue[candidate];
@@ -766,7 +832,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       // Move past the skipped candidate so the next lookup continues
       // forward instead of returning it again.
       _traversal.moveTo(candidate);
-      candidate = _traversal.next(wrap: _repeatMode == AudioServiceRepeatMode.all);
+      candidate =
+          _traversal.next(wrap: _repeatMode == AudioServiceRepeatMode.all);
     }
     await _endQueue();
   }
@@ -797,6 +864,11 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     }
 
     _isCrossfading = true;
+    // 4.2 crossfade fix: on iOS the fade is owned by the native engine
+    // and runs for crossfadeSeconds; the latch must stay set until the
+    // native onCrossfadeCompleted callback arrives. `handedToNative`
+    // keeps the `finally` below from clearing it too early.
+    var handedToNative = false;
     try {
       if (_useNativeIosEngine) {
         final nextDur = await IosAudioBridge.startCrossfade(
@@ -812,6 +884,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
             code: 'native_crossfade_failed',
             track: nextTrack,
           );
+          // Release the latch: nothing is fading, the track is ending.
+          _isCrossfading = false;
           return;
         }
         _currentIndex = nextIdx;
@@ -832,6 +906,11 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
           position: Duration.zero,
           duration: _nativeDuration,
         );
+        // 4.2: the latch is cleared by the native onCrossfadeCompleted
+        // callback (see the callback set above) — NOT here. Returning
+        // here with _isCrossfading still true is what keeps the 0.5 s
+        // position ticks from re-triggering startCrossfade mid-fade.
+        handedToNative = true;
         return;
       }
 
@@ -865,9 +944,10 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       _primaryPlayer = incoming;
       _crossfadePlayer = outgoing;
       _attachPlayerListeners(_primaryPlayer);
-      playbackState.add(_transformEvent(_primaryPlayer.playbackEvent, _primaryPlayer));
+      playbackState
+          .add(_transformEvent(_primaryPlayer.playbackEvent, _primaryPlayer));
     } finally {
-      _isCrossfading = false;
+      if (!handedToNative) _isCrossfading = false;
     }
   }
 
@@ -897,7 +977,9 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         normalizeVolume: settings.normalizeVolume,
       ),
     );
-    return dsp.linearOutput.clamp(0.0, 1.0);
+    // 4.2 (item 2): playbackVolume (remote volume / plain volume slider)
+    // attenuates the final software output on top of the boost.
+    return (dsp.linearOutput * settings.playbackVolume).clamp(0.0, 1.0);
   }
 
   void _applyEffectiveVolume(AudioSettings settings) {
@@ -920,7 +1002,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         _nativePlaying = snapshot.isPlaying;
         _nativePosition = snapshot.position;
         _nativeDuration = snapshot.duration;
-        _setProcessingState(_processingStateFromNative(snapshot.processingState));
+        _setProcessingState(
+            _processingStateFromNative(snapshot.processingState));
         if (!snapshot.isPlaying &&
             snapshot.processingState == 'idle' &&
             _trackQueue.isNotEmpty) {
@@ -930,9 +1013,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
           // current track, or the first track in traversal order when
           // none is selected; a file that still cannot be opened fails
           // loudly via `playTrackAtIndex` instead of stalling here.
-          await playTrackAtIndex(currentTrack == null
-              ? _traversal.order.first
-              : _currentIndex);
+          await playTrackAtIndex(
+              currentTrack == null ? _traversal.order.first : _currentIndex);
         } else if (!snapshot.isPlaying &&
             snapshot.processingState == 'completed' &&
             currentTrack != null) {
@@ -963,10 +1045,12 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       await IosAudioBridge.updateNowPlayingNative(
         track: track,
         isPlaying: _nativePlaying,
-        position: _useNativeIosEngine ? _nativePosition : _primaryPlayer.position,
+        position:
+            _useNativeIosEngine ? _nativePosition : _primaryPlayer.position,
         duration: _useNativeIosEngine
             ? _nativeDuration
-            : (_primaryPlayer.duration ?? Duration(seconds: track.durationSeconds)),
+            : (_primaryPlayer.duration ??
+                Duration(seconds: track.durationSeconds)),
       );
     }
   }
@@ -982,7 +1066,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         _nativePlaying = snapshot.isPlaying;
         _nativePosition = snapshot.position;
         _nativeDuration = snapshot.duration;
-        _setProcessingState(_processingStateFromNative(snapshot.processingState));
+        _setProcessingState(
+            _processingStateFromNative(snapshot.processingState));
       } else if (pausedOk) {
         _nativePlaying = false;
       } else {
@@ -996,7 +1081,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     }
     final track = currentTrack;
     if (track != null) {
-      final pos = _useNativeIosEngine ? _nativePosition : _primaryPlayer.position;
+      final pos =
+          _useNativeIosEngine ? _nativePosition : _primaryPlayer.position;
       unawaited(_store.savePlaybackCheckpoint(track.id, pos.inMilliseconds));
       unawaited(_persistQueue(positionMs: pos.inMilliseconds));
       await IosAudioBridge.updateNowPlayingNative(
@@ -1005,7 +1091,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         position: pos,
         duration: _useNativeIosEngine
             ? _nativeDuration
-            : (_primaryPlayer.duration ?? Duration(seconds: track.durationSeconds)),
+            : (_primaryPlayer.duration ??
+                Duration(seconds: track.durationSeconds)),
       );
     }
   }
@@ -1022,7 +1109,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         await _handleTrackCompletion();
         return;
       }
-      final soughtOk = await IosAudioBridge.seekTo(position.inMilliseconds / 1000.0);
+      final soughtOk =
+          await IosAudioBridge.seekTo(position.inMilliseconds / 1000.0);
       if (!soughtOk) {
         _reportPlaybackError('Seek failed.', code: 'native_seek_failed');
       }
@@ -1031,7 +1119,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         _nativePlaying = snapshot.isPlaying;
         _nativePosition = snapshot.position;
         _nativeDuration = snapshot.duration;
-        _setProcessingState(_processingStateFromNative(snapshot.processingState));
+        _setProcessingState(
+            _processingStateFromNative(snapshot.processingState));
       } else {
         _nativePosition = position;
       }
@@ -1104,8 +1193,7 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         // "Fast move forward song": +30 s inside the track, never
         // past its end — seeking to the end completes it exactly as
         // playing to the end would.
-        final target =
-            _primaryPlayer.position + const Duration(seconds: 30);
+        final target = _primaryPlayer.position + const Duration(seconds: 30);
         final duration = _primaryPlayer.duration;
         await seek(duration != null && target > duration ? duration : target);
     }
@@ -1117,9 +1205,30 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     await super.stop();
   }
 
+  /// EarPods double-press-hold: continuous speed forward (+15 s per
+  /// system repeat while held), clamped to track end.
+  @override
+  Future<void> fastForward() async {
+    final pos = _useNativeIosEngine ? _nativePosition : _primaryPlayer.position;
+    final dur = _useNativeIosEngine ? _nativeDuration : _primaryPlayer.duration;
+    var target = pos + const Duration(seconds: 15);
+    if (dur != null && target > dur) target = dur;
+    await seek(target);
+  }
+
+  /// EarPods triple-press-hold: continuous speed back (-15 s per repeat).
+  @override
+  Future<void> rewind() async {
+    final pos = _useNativeIosEngine ? _nativePosition : _primaryPlayer.position;
+    var target = pos - const Duration(seconds: 15);
+    if (target < Duration.zero) target = Duration.zero;
+    await seek(target);
+  }
+
   @override
   Future<void> skipToNext() async {
     if (_trackQueue.isEmpty) return;
+    _inRemoteSkipBurst(previous: false);
     if (_currentIndex < 0) {
       // No current track yet (e.g. tracks were added to an empty queue):
       // start at the first track in traversal order.
@@ -1142,8 +1251,10 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       await playTrackAtIndex(_traversal.order.first);
       return;
     }
-    final posSec = _useNativeIosEngine ? _nativePosition.inSeconds : _primaryPlayer.position.inSeconds;
-    if (posSec > 4) {
+    final posSec = _useNativeIosEngine
+        ? _nativePosition.inSeconds
+        : _primaryPlayer.position.inSeconds;
+    if (posSec > 4 && !_inRemoteSkipBurst(previous: true)) {
       await seek(Duration.zero);
       return;
     }
@@ -1208,7 +1319,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       title: t.title,
       artist: t.artist,
       album: t.album,
-      duration: t.durationSeconds > 0 ? Duration(seconds: t.durationSeconds) : null,
+      duration:
+          t.durationSeconds > 0 ? Duration(seconds: t.durationSeconds) : null,
       artUri: artUri,
     );
   }
@@ -1221,10 +1333,10 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         MediaControl.play,
         MediaControl.skipToNext,
       ],
-      // See `_emitNativePlaybackState`: no seekForward / seekBackward —
-      // no ±15 s behaviour is implemented anywhere.
       systemActions: const {
         MediaAction.seek,
+        MediaAction.seekForward,
+        MediaAction.seekBackward,
       },
       processingState: switch (player.processingState) {
         ProcessingState.idle => AudioProcessingState.idle,
@@ -1239,7 +1351,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       speed: player.speed,
       queueIndex: _currentIndex,
       repeatMode: _repeatMode,
-      shuffleMode: _shuffle ? AudioServiceShuffleMode.all : AudioServiceShuffleMode.none,
+      shuffleMode:
+          _shuffle ? AudioServiceShuffleMode.all : AudioServiceShuffleMode.none,
     );
   }
 

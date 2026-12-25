@@ -107,6 +107,83 @@ class PlaylistRepository {
     );
   }
 
+  /// Pure planning step for a bulk add: given the track ids already in
+  /// a playlist and the requested ids, returns the ids that still need
+  /// inserting (request order preserved, duplicates inside the request
+  /// itself collapsed) and how many requested songs were already there
+  /// (or repeated in the request). Kept pure so the dedup rule is unit
+  /// tested without a database.
+  static ({List<String> toAdd, int alreadyPresent}) planBulkAdd({
+    required Iterable<String> existingTrackIds,
+    required Iterable<String> requestedTrackIds,
+  }) {
+    final existing = existingTrackIds.toSet();
+    final seen = <String>{};
+    final toAdd = <String>[];
+    var alreadyPresent = 0;
+    for (final id in requestedTrackIds) {
+      if (!seen.add(id) || existing.contains(id)) {
+        alreadyPresent++;
+        continue;
+      }
+      toAdd.add(id);
+    }
+    return (toAdd: toAdd, alreadyPresent: alreadyPresent);
+  }
+
+  /// Adds many tracks to a playlist in ONE transaction (Ahmed,
+  /// 2026-12-25: select many songs and add them together, not one by
+  /// one). Dedup is honest: songs already in the playlist are counted
+  /// in [PlaylistAddResult.alreadyPresent], never duplicated and never
+  /// silently dropped. Positions continue after the current maximum,
+  /// in request order. A failure mid-way rolls everything back.
+  Future<PlaylistAddResult> addTracksToPlaylist(
+    String playlistId,
+    List<String> trackIds, {
+    required String playlistName,
+  }) async {
+    final db = await _db.database;
+    late PlaylistAddResult result;
+    await db.transaction((txn) async {
+      final existingRows = await txn.query(
+        'playlist_tracks',
+        columns: ['track_id'],
+        where: 'playlist_id = ?',
+        whereArgs: [playlistId],
+      );
+      final plan = planBulkAdd(
+        existingTrackIds:
+            existingRows.map((r) => r['track_id'] as String),
+        requestedTrackIds: trackIds,
+      );
+      final countRow = await txn.rawQuery(
+        'SELECT COALESCE(MAX(position), -1) + 1 AS next_pos FROM playlist_tracks WHERE playlist_id = ?',
+        [playlistId],
+      );
+      var nextPos = (countRow.first['next_pos'] as int?) ?? 0;
+      for (final trackId in plan.toAdd) {
+        await txn.rawInsert(
+          'INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position) VALUES (?, ?, ?)',
+          [playlistId, trackId, nextPos],
+        );
+        nextPos++;
+      }
+      await txn.update(
+        'playlists',
+        {'updated_at_ms': DateTime.now().millisecondsSinceEpoch},
+        where: 'id = ?',
+        whereArgs: [playlistId],
+      );
+      result = PlaylistAddResult(
+        playlistId: playlistId,
+        playlistName: playlistName,
+        added: plan.toAdd.length,
+        alreadyPresent: plan.alreadyPresent,
+      );
+    });
+    return result;
+  }
+
   Future<void> removeTrackFromPlaylist(String playlistId, String trackId) async {
     final db = await _db.database;
     await db.delete(
@@ -608,6 +685,52 @@ class PlaylistExportDocument {
       tracks: tracks,
       exportedAt: null,
     );
+  }
+}
+
+/// What a bulk (or single) add-to-playlist did. Every requested song
+/// is accounted for exactly once: [added] + [alreadyPresent] ==
+/// requested count.
+class PlaylistAddResult {
+  final String playlistId;
+  final String playlistName;
+
+  /// Songs newly inserted into the playlist.
+  final int added;
+
+  /// Songs that were already in the playlist (or repeated inside the
+  /// request). Counted, never duplicated.
+  final int alreadyPresent;
+
+  /// True when the playlist was created by this action.
+  final bool createdPlaylist;
+
+  const PlaylistAddResult({
+    required this.playlistId,
+    required this.playlistName,
+    required this.added,
+    required this.alreadyPresent,
+    this.createdPlaylist = false,
+  });
+
+  int get requested => added + alreadyPresent;
+
+  /// Honest one-line feedback for the UI.
+  String get summary {
+    if (createdPlaylist) {
+      return 'Created "$playlistName" with '
+          '$added ${added == 1 ? 'song' : 'songs'}.';
+    }
+    if (added == 0) {
+      return requested == 1
+          ? 'Already in "$playlistName".'
+          : 'All $requested songs were already in "$playlistName".';
+    }
+    final base = 'Added $added ${added == 1 ? 'song' : 'songs'} '
+        'to "$playlistName"';
+    return alreadyPresent == 0
+        ? '$base.'
+        : '$base · $alreadyPresent already there.';
   }
 }
 

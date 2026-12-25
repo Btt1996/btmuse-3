@@ -5,30 +5,39 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../perf/scroll_activity.dart';
+import '../theme/bt_flow_tokens.dart';
+import 'cover_colour.dart';
+
 /// LivingSea — Btmus 4.0 design engine (architecture §2).
 ///
 /// One full-screen sea behind the shell. Each page owns a dominant
-/// liquid (52%) with fixed ivory/neutral/grey-brown (25%), other palette colours (18%) and a 5% Nintendo Red current; changing [LivingSea.page]
-/// morphs the sea in place over 650ms easeInOutCubic — old dominant
-/// diminishes as the new one becomes, no dip to black, no cut.
+/// liquid (52%) with fixed ivory/neutral/grey-brown (25%), other
+/// palette colours (18%) and a 5% crimson current; changing
+/// [LivingSea.page] morphs the sea in place over 650ms
+/// easeInOutCubic — old dominant diminishes as the new one becomes,
+/// no dip to black, no cut.
 ///
-/// Primary renderer is the fragment shader
-/// `assets/shaders/living_sea.frag` (domain-warped fbm pale currents
-/// over a deep dark base). If the shader asset is missing or fails to
-/// compile (very old GPU), [SeaFallbackPainter] draws blurred
-/// radial-gradient blobs with the same colours and drift.
+/// Cover + system inversion (Ahmed, 2026-12-25): when a track with a
+/// cover is loaded, [LivingSea.coverColour] carries its dominant
+/// colour (extracted once per track by cover_colour.dart) and the
+/// sea cross-fades to that colour family — deep/base/highlight
+/// relatives, contrast-clamped. A loaded track without a cover gets
+/// the Btmus deep-sea field. [LivingSea.brightness] inverts the whole
+/// field with the system setting: dark = deep fluid, light = pale
+/// muted in-between fluid, never bright white/paper. Motion drifts
+/// gently only while [LivingSea.playing]; paused, the sea calms to
+/// stillness (colour morphs still complete).
 ///
-/// NOTE for the integrator: the shader asset needs a pubspec entry
-/// before the primary path can load:
-///
-/// ```yaml
-/// flutter:
-///   shaders:
-///     - assets/shaders/living_sea.frag
-/// ```
-///
-/// Until then (and in tests) the fallback renders automatically;
-/// [LivingSea.forceFallback] pins it for tests/screenshots.
+/// Renderer: [SeaFallbackPainter] (blurred radial-gradient liquid
+/// blobs) currently draws every mode. The fragment shader
+/// `assets/shaders/living_sea.frag` is PARKED (see
+/// [_LivingSeaState._shaderReady]): it still hard-codes the
+/// unconfirmed guessed red and a dark-only base with no cover/pale
+/// uniforms, so it must not render until the shader lane replaces
+/// the red with the crimson tokens and adds pale/cover support.
+/// [LivingSea.forceFallback] pins the fallback for tests/screenshots
+/// regardless.
 
 /// Pages that own a sea dominant (architecture §2.2).
 /// Playlists/History share the library terracotta family via
@@ -36,24 +45,38 @@ import 'package:flutter/scheduler.dart';
 enum SeaPage { home, library, importPage, connect, player, settings, videos }
 
 /// btbg55 — Ahmed's background identity (named 2026-12-17), replacing
-/// 85/15: 52% dominant
-/// (morphs per page), 25% fixed ivory/neutral/grey-brown that never
-/// changes across pages, 18% other palette colours, 5% Nintendo Red.
-/// Fixed colours are pale soft liquids at low strength over the dark
-/// base — never a bright paper background.
+/// 85/15: 52% dominant (morphs per page / cover), 25% fixed
+/// ivory/neutral/grey-brown that never changes across pages, 18%
+/// other palette colours, 5% crimson current. Fixed colours are
+/// pale soft liquids at low strength — never a bright paper
+/// background, in either system brightness.
 abstract final class SeaRecipe {
   static const double dominantWeight = 0.52;
   static const double fixedWeight = 0.25;
   static const double accentWeight = 0.18;
+  /// 5% crimson current. The name stays for the btbg55 recipe tests;
+  /// [crimsonWeight] is the same weight under its current name.
   static const double redWeight = 0.05;
+  static const double crimsonWeight = redWeight;
 
   static const Color fixedIvory = Color(0xFFFAF9F5);
   static const Color fixedNeutral = Color(0xFFE5E1D6);
   static const Color fixedGreyBrown = Color(0xFF9E9688);
 
-  /// Nintendo Red, shown as #E60012 pending Ahmed confirming the hex.
-  /// One token: change here (and the .frag constant) when confirmed.
-  static const Color nintendoRed = Color(0xFFE60012);
+  /// The 5% current: BT V2 crimson accent (visible, never dominant).
+  /// This replaces the previously guessed "Nintendo Red",
+  /// which was never confirmed by Ahmed and must not be guessed
+  /// (removed 2026-12-25). The parked shader asset still contains
+  /// the old hex — one more reason it does not render (see header).
+  static const Color crimsonAccent = BtFlowColors.crimsonBright;
+  static const Color crimsonDeep = BtFlowColors.crimson;
+
+  /// Field floor behind the liquids, per system brightness. Dark is
+  /// the Btmus deep-sea token; pale is the muted in-between base of
+  /// the deep-sea family derivation — fluid, low-glare, and nowhere
+  /// near white/paper.
+  static const Color deepBase = BtFlowColors.deepSeaDeep;
+  static const Color paleBase = Color(0xFF84A7C0);
 
   /// Dark and bright modes use different shades of each palette
   /// colour: darker/deeper in dark mode, brighter/paler in bright
@@ -62,7 +85,9 @@ abstract final class SeaRecipe {
   static Color shade(Color colour, Brightness brightness) =>
       brightness == Brightness.dark
           ? Color.lerp(colour, const Color(0xFF0A0A09), 0.18)!
-          : Color.lerp(colour, const Color(0xFFFAF9F5), 0.28)!;
+          // Pale shade moves toward the warm neutral, never ivory:
+          // brightening toward paper is the look Ahmed rejected.
+          : Color.lerp(colour, const Color(0xFFD1C7B3), 0.22)!;
 
   static Color fixedShade(Color colour, Brightness brightness) =>
       brightness == Brightness.dark
@@ -71,7 +96,7 @@ abstract final class SeaRecipe {
 }
 
 /// One page's sea colours: [dominant] is the 52% liquid, [accent] the
-/// 18% other-palette liquid. Fixed 25% and red 5% live in [SeaRecipe]
+/// 18% other-palette liquid. Fixed 25% and crimson 5% live in [SeaRecipe]
 /// (btbg55). Colours are the pale, desaturated derivatives
 /// extracted from design v2 (screens.html blob palette), never bright
 /// paper.
@@ -178,10 +203,14 @@ class SeaMorph {
   Color get accent => Color.lerp(_fromAccent, _toAccent, easedT)!;
 
   /// Start morphing toward [page] from the colours visible right now.
-  /// Retargeting the page already being approached is a no-op, so a
-  /// redundant rebuild never restarts the morph.
-  void retarget(SeaPage page) {
-    final SeaDominant target = page.sea;
+  void retarget(SeaPage page) => retargetColours(page.sea);
+
+  /// Start morphing toward explicit [target] colours (cover family,
+  /// deep-sea field, pale inversion) from the colours visible right
+  /// now. Retargeting the colours already being approached is a
+  /// no-op, so a redundant rebuild never restarts the morph — this
+  /// is the cross-fade every sea change travels through, no cuts.
+  void retargetColours(SeaDominant target) {
     if (target.dominant == _toDominant && target.accent == _toAccent) return;
     _fromDominant = dominant;
     _fromAccent = accent;
@@ -191,9 +220,12 @@ class SeaMorph {
   }
 
   /// Instant swap (reduce motion): settled on [page] immediately.
-  void snapTo(SeaPage page) {
-    _fromDominant = _toDominant = page.sea.dominant;
-    _fromAccent = _toAccent = page.sea.accent;
+  void snapTo(SeaPage page) => snapToColours(page.sea);
+
+  /// Instant swap to explicit [target] colours (reduce motion).
+  void snapToColours(SeaDominant target) {
+    _fromDominant = _toDominant = target.dominant;
+    _fromAccent = _toAccent = target.accent;
     _t = 1;
   }
 
@@ -230,8 +262,21 @@ class SeaFrameThrottle {
 
 /// The living sea. Place as the bottom layer of the shell stack,
 /// expanded to fill; it never takes pointer input.
+///
+/// Defaults preserve the original page-sea behaviour exactly (dark,
+/// drifting, page dominant) so existing call sites and goldens are
+/// unchanged; the app shell passes the live cover/playing/system
+/// brightness values.
 class LivingSea extends StatefulWidget {
-  const LivingSea({super.key, required this.page, this.forceFallback = false});
+  const LivingSea({
+    super.key,
+    required this.page,
+    this.forceFallback = false,
+    this.coverColour,
+    this.hasCurrentTrack = false,
+    this.playing = true,
+    this.brightness = Brightness.dark,
+  });
 
   final SeaPage page;
 
@@ -239,25 +284,154 @@ class LivingSea extends StatefulWidget {
   /// shader-less builds). The shader is not even loaded.
   final bool forceFallback;
 
+  /// Dominant colour of the current track's cover, extracted once
+  /// per track change (cover_colour.dart). Null = no cover colour:
+  /// the sea falls back to the deep-sea field when a track is
+  /// loaded, or the page dominant when none is.
+  final Color? coverColour;
+
+  /// A track is loaded (playing or paused). With no [coverColour]
+  /// this selects the Btmus deep-sea field over the page dominant.
+  final bool hasCurrentTrack;
+
+  /// Playback is actually playing: the fluid drifts gently. Paused,
+  /// drift calms to stillness; colour morphs still complete.
+  final bool playing;
+
+  /// System brightness the field inverts with. The shell passes
+  /// `MediaQuery.platformBrightnessOf(context)`; dark is the deep
+  /// fluid, light the pale muted in-between fluid.
+  final Brightness brightness;
+
   @override
   State<LivingSea> createState() => _LivingSeaState();
 }
+
+/// CoverRgb -> Color at the widget boundary (cover_colour.dart is
+/// Flutter-free so its maths stays unit-testable).
+Color _seaColor(CoverRgb rgb) => Color.fromARGB(255, rgb.r, rgb.g, rgb.b);
+
+CoverRgb _seaRgb(Color colour) => CoverRgb(
+      (colour.r * 255).round().clamp(0, 255),
+      (colour.g * 255).round().clamp(0, 255),
+      (colour.b * 255).round().clamp(0, 255),
+    );
 
 class _LivingSeaState extends State<LivingSea>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const String _shaderAsset = 'assets/shaders/living_sea.frag';
 
+  /// The shader is parked: living_sea.frag still hard-codes the
+  /// unconfirmed guessed red (removed from Dart 2026-12-25)
+  /// and a dark-only base, with no cover/pale uniforms. Rendering it
+  /// would keep guessing the red and break the pale inversion, so
+  /// the fallback painter draws every mode until the shader lane
+  /// updates the .frag to the crimson tokens + pale/cover uniforms.
+  /// Flip this (and only this) when that lands.
+  static const bool _shaderReady = false;
+
   /// Drift clock (seconds). Starts composed, not at a symmetric t=0,
   /// so the reduce-motion static frame is a settled sea.
   double _time = 8;
 
-  late final SeaMorph _morph = SeaMorph(widget.page);
+  late final SeaMorph _morph = SeaMorph(widget.page)
+    ..snapToColours(_targetColours());
+
+  /// The colours the sea is (or should be) settled on right now:
+  /// cover family > deep-sea field (track without cover) > page
+  /// dominant, each derived for the current system brightness.
+  /// Dark page sea is returned untouched — the btbg55 identity and
+  /// every existing golden depend on those exact colours.
+  SeaDominant _targetColours() {
+    final bool dark = widget.brightness == Brightness.dark;
+    final Color? cover = widget.coverColour;
+    if (cover != null) {
+      final CoverSeaFamily family =
+          CoverSeaFamily.derive(_seaRgb(cover), dark: dark);
+      return SeaDominant(
+        dominant: _seaColor(family.base),
+        accent: _seaColor(family.highlight),
+      );
+    }
+    if (widget.hasCurrentTrack) {
+      final CoverSeaFamily family = CoverSeaFamily.deepSea(dark: dark);
+      return SeaDominant(
+        dominant: _seaColor(family.base),
+        accent: _seaColor(family.highlight),
+      );
+    }
+    if (dark) return widget.page.sea;
+    // Pale page sea: same page hue, inverted into the muted
+    // in-between family (never brightened toward paper).
+    final CoverSeaFamily family =
+        CoverSeaFamily.derive(_seaRgb(widget.page.sea.dominant), dark: false);
+    return SeaDominant(
+      dominant: _seaColor(family.base),
+      accent: _seaColor(family.highlight),
+    );
+  }
+
+  /// Deep current + field floor for the painter, matching
+  /// [_targetColours]' family so blobs sit in their own liquid.
+  ({Color base, Color deep}) _fieldColours() {
+    final bool dark = widget.brightness == Brightness.dark;
+    final Color? cover = widget.coverColour;
+    if (cover != null) {
+      final CoverSeaFamily family =
+          CoverSeaFamily.derive(_seaRgb(cover), dark: dark);
+      return (
+        base: _seaColor(dark ? family.deep : family.base),
+        deep: _seaColor(family.deep),
+      );
+    }
+    if (widget.hasCurrentTrack) {
+      final CoverSeaFamily family = CoverSeaFamily.deepSea(dark: dark);
+      return (
+        base: _seaColor(dark ? family.deep : family.base),
+        deep: _seaColor(family.deep),
+      );
+    }
+    if (dark) {
+      return (
+        // Exact legacy floor: dark page-sea goldens must not move.
+        base: const Color(0xFF0A0A09),
+        deep: Color.lerp(widget.page.sea.dominant, Colors.black, 0.45)!,
+      );
+    }
+    final CoverSeaFamily family =
+        CoverSeaFamily.derive(_seaRgb(widget.page.sea.dominant), dark: false);
+    return (base: _seaColor(family.base), deep: _seaColor(family.deep));
+  }
+
+  /// Cross-fade (or snap, under reduce motion) to the current
+  /// target whenever page/cover/track/brightness changes. The morph
+  /// starts from the colours visible right now — no jarring cuts.
+  void _syncTarget() {
+    if (_reduceMotion) {
+      _morph.snapToColours(_targetColours());
+    } else {
+      _morph.retargetColours(_targetColours());
+    }
+    _syncTicker();
+  }
+
   final SeaFrameThrottle _throttle = SeaFrameThrottle();
   late final Ticker _ticker;
 
   Duration? _lastAcceptedElapsed;
   bool _foreground = true;
   bool _reduceMotion = false;
+  // 4.2 performance: while the user scrolls a list, the sea's drift (and
+  // the shader repaint it costs) pauses instead of competing for frames.
+  // A page-morph animation still completes (short, user-initiated).
+  bool _scrollPaused = false;
+
+  void _onScrollChanged() {
+    final paused = bttScrollActive.value;
+    if (paused == _scrollPaused) return;
+    _scrollPaused = paused;
+    _syncTicker();
+  }
 
   ui.FragmentProgram? _program;
   ui.FragmentShader? _shader;
@@ -269,7 +443,8 @@ class _LivingSeaState extends State<LivingSea>
     super.initState();
     _ticker = createTicker(_onTick);
     WidgetsBinding.instance.addObserver(this);
-    if (!widget.forceFallback) unawaited(_loadShader());
+    bttScrollActive.addListener(_onScrollChanged);
+    if (_shaderReady && !widget.forceFallback) unawaited(_loadShader());
   }
 
   Future<void> _loadShader() async {
@@ -299,7 +474,7 @@ class _LivingSeaState extends State<LivingSea>
     final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
     if (reduceMotion != _reduceMotion) {
       _reduceMotion = reduceMotion;
-      if (_reduceMotion) _morph.snapTo(widget.page);
+      if (_reduceMotion) _morph.snapToColours(_targetColours());
     }
     _syncTicker();
   }
@@ -307,14 +482,14 @@ class _LivingSeaState extends State<LivingSea>
   @override
   void didUpdateWidget(LivingSea oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.page != oldWidget.page) {
-      if (_reduceMotion) {
-        _morph.snapTo(widget.page);
-      } else {
-        _morph.retarget(widget.page);
-      }
+    if (widget.page != oldWidget.page ||
+        widget.coverColour != oldWidget.coverColour ||
+        widget.hasCurrentTrack != oldWidget.hasCurrentTrack ||
+        widget.brightness != oldWidget.brightness) {
+      _syncTarget();
     }
-    if (!widget.forceFallback && oldWidget.forceFallback) {
+    if (widget.playing != oldWidget.playing) _syncTicker();
+    if (_shaderReady && !widget.forceFallback && oldWidget.forceFallback) {
       unawaited(_loadShader());
     }
   }
@@ -327,7 +502,11 @@ class _LivingSeaState extends State<LivingSea>
   }
 
   void _syncTicker() {
-    final bool shouldRun = _foreground && !_reduceMotion;
+    // Drift runs only while playing (paused = calm stillness);
+    // a colour morph always completes, even paused or scrolling.
+    final bool shouldRun = _foreground &&
+        !_reduceMotion &&
+        (_morph.isMorphing || (widget.playing && !_scrollPaused));
     if (shouldRun && !_ticker.isActive) {
       _throttle.reset();
       _lastAcceptedElapsed = null;
@@ -345,14 +524,18 @@ class _LivingSeaState extends State<LivingSea>
     final double dtSeconds =
         last == null ? 0 : math.min((elapsed - last).inMicroseconds / 1e6, 0.1);
     if (dtSeconds <= 0 && !_morph.isMorphing) return;
-    _time += dtSeconds;
+    // Paused: colours cross-fade but the fluid itself stays still.
+    if (widget.playing) _time += dtSeconds;
     _morph.advance(Duration(microseconds: (dtSeconds * 1e6).round()));
     setState(() {});
+    // Morph finished while paused/scrolling: stop burning frames.
+    if (!_morph.isMorphing) _syncTicker();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    bttScrollActive.removeListener(_onScrollChanged);
     _ticker.dispose();
     _shader?.dispose();
     super.dispose();
@@ -360,7 +543,9 @@ class _LivingSeaState extends State<LivingSea>
 
   @override
   Widget build(BuildContext context) {
-    final ui.FragmentShader? shader = widget.forceFallback ? null : _shader;
+    final ui.FragmentShader? shader =
+        (_shaderReady && !widget.forceFallback) ? _shader : null;
+    final ({Color base, Color deep}) field = _fieldColours();
     final CustomPainter painter = shader != null
         ? _SeaShaderPainter(
             shader: shader,
@@ -374,11 +559,35 @@ class _LivingSeaState extends State<LivingSea>
             time: _time,
             dominant: _morph.dominant,
             accent: _morph.accent,
+            baseColour: field.base,
+            deepColour: field.deep,
+            brightness: widget.brightness,
           );
+    // Half-resolution raster: the sea is soft domain-warped noise with
+    // no sharp detail, so painting it at 50% and scaling up is visually
+    // identical but quarters the fragment-shader fill cost — the main
+    // GPU load on iPhone XS Max (A12, 3x DPR full-screen shader).
     return RepaintBoundary(
       child: IgnorePointer(
         child: ExcludeSemantics(
-          child: SizedBox.expand(child: CustomPaint(painter: painter)),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final w = constraints.maxWidth;
+              final h = constraints.maxHeight;
+              if (!w.isFinite || !h.isFinite || w <= 0 || h <= 0) {
+                return SizedBox.expand(child: CustomPaint(painter: painter));
+              }
+              return Transform.scale(
+                scale: 2,
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: w / 2,
+                  height: h / 2,
+                  child: CustomPaint(painter: painter),
+                ),
+              );
+            },
+          ),
         ),
       ),
     );
@@ -443,28 +652,50 @@ class SeaFallbackPainter extends CustomPainter {
     required this.time,
     required this.dominant,
     required this.accent,
+    this.baseColour = const Color(0xFF0A0A09),
+    this.deepColour,
+    this.brightness = Brightness.dark,
   });
 
-  /// Drift clock in seconds (frozen under reduce motion).
+  /// Drift clock in seconds (frozen under reduce motion / paused).
   final double time;
 
   /// Currently visible (morph-blended) dominant and accent.
   final Color dominant;
   final Color accent;
 
-  static const Color _base = Color(0xFF0A0A09);
+  /// Field floor the liquids float in: deep current in dark mode,
+  /// pale in-between base in light mode. Never plain black/white
+  /// once a cover/track/pale family is active.
+  final Color baseColour;
+
+  /// Deep relative of the dominant (mid-right current). Null derives
+  /// it from [dominant] exactly as the original painter did.
+  final Color? deepColour;
+
+  /// System brightness: pale mode softens the fixed ivory liquids,
+  /// the crimson current and the vignette so nothing glares.
+  final Brightness brightness;
+
+  bool get _pale => brightness == Brightness.light;
 
   @override
   void paint(Canvas canvas, Size size) {
     final Rect rect = Offset.zero & size;
-    canvas.drawRect(rect, Paint()..color = _base);
+    canvas.drawRect(rect, Paint()..color = baseColour);
 
     // Design v2 blob layout, normalised: dominant mass top-left,
-    // deep dominant mid-right, accent bottom-right (18%), fixed ivory/neutral/grey-brown
-    // fields (25%, never morph), one tiny red droplet (2%). Drift mirrors render.js
+    // deep dominant mid-right, accent bottom-right (18%), fixed
+    // ivory/neutral/grey-brown fields (25%, never morph), one tiny
+    // crimson droplet. Drift mirrors render.js
     // (sin/cos paths, gentle scale pulse), scaled from 390pt wide.
     final double scale = size.width / 390;
-    final Color deep = Color.lerp(dominant, Colors.black, 0.45)!;
+    final Color deep =
+        deepColour ?? Color.lerp(dominant, Colors.black, 0.45)!;
+    // Pale mode: fixed ivory liquids would glare over a pale field,
+    // so they whisper instead; the crimson stays visible, softer.
+    final double fixedScale = _pale ? 0.45 : 1.0;
+    final double crimsonAlpha = _pale ? 0.55 : 0.92;
     final List<
         ({
           Offset centre,
@@ -500,29 +731,29 @@ class SeaFallbackPainter extends CustomPainter {
         centre: Offset(size.width * 0.06, size.height * 0.86),
         radius: size.shortestSide * 0.34,
         colour: SeaRecipe.fixedIvory,
-        alpha: 0.20,
+        alpha: 0.20 * fixedScale,
         phase: 5.1,
       ),
       (
         centre: Offset(size.width * 0.55, size.height * 0.30),
         radius: size.shortestSide * 0.30,
         colour: SeaRecipe.fixedNeutral,
-        alpha: 0.16,
+        alpha: 0.16 * fixedScale,
         phase: 2.6,
       ),
       (
         centre: Offset(size.width * 0.30, size.height * 0.68),
         radius: size.shortestSide * 0.28,
         colour: SeaRecipe.fixedGreyBrown,
-        alpha: 0.22,
+        alpha: 0.22 * fixedScale,
         phase: 4.2,
       ),
-      // 5% Nintendo Red: one tiny droplet, nothing more.
+      // 5% crimson: one tiny droplet, nothing more.
       (
         centre: Offset(size.width * 0.78, size.height * 0.22),
         radius: size.shortestSide * 0.085,
-        colour: SeaRecipe.nintendoRed,
-        alpha: 0.92,
+        colour: SeaRecipe.crimsonAccent,
+        alpha: crimsonAlpha,
         phase: 0.9,
       ),
     ];
@@ -552,7 +783,7 @@ class SeaFallbackPainter extends CustomPainter {
       canvas.drawCircle(centre, radius, paint);
     }
 
-    // 5% Nintendo Red as a liquid current streaming through the sea,
+    // 5% crimson as a liquid current streaming through the sea,
     // never a drop/badge: wavy soft band dissolving at both ends.
     final double streamY =
         size.height * 0.72 + math.sin(time * 0.22) * 18 * scale;
@@ -573,9 +804,9 @@ class SeaFallbackPainter extends CustomPainter {
         ..strokeWidth = size.shortestSide * 0.045
         ..maskFilter = MaskFilter.blur(BlurStyle.normal, 26 * scale)
         ..shader = LinearGradient(colors: [
-          SeaRecipe.nintendoRed.withValues(alpha: 0),
-          SeaRecipe.nintendoRed.withValues(alpha: 0.42),
-          SeaRecipe.nintendoRed.withValues(alpha: 0),
+          SeaRecipe.crimsonAccent.withValues(alpha: 0),
+          SeaRecipe.crimsonAccent.withValues(alpha: _pale ? 0.26 : 0.42),
+          SeaRecipe.crimsonAccent.withValues(alpha: 0),
         ], stops: const [
           0,
           0.55,
@@ -583,15 +814,20 @@ class SeaFallbackPainter extends CustomPainter {
         ]).createShader(rect),
     );
 
-    // Soft vignette, as design v2.
+    // Soft vignette, as design v2. Pale mode vignettes in deep ink
+    // at a fraction of the strength — a black vignette would muddy
+    // the pale fluid back toward grey.
     canvas.drawRect(
       rect,
       Paint()
-        ..shader = const RadialGradient(
-          center: Alignment(0, -0.16),
+        ..shader = RadialGradient(
+          center: const Alignment(0, -0.16),
           radius: 0.95,
-          colors: [Colors.transparent, Color(0x8C000000)],
-          stops: [0.55, 1],
+          colors: [
+            Colors.transparent,
+            _pale ? const Color(0x2E052138) : const Color(0x8C000000),
+          ],
+          stops: const [0.55, 1],
         ).createShader(rect),
     );
   }
@@ -600,5 +836,8 @@ class SeaFallbackPainter extends CustomPainter {
   bool shouldRepaint(SeaFallbackPainter oldDelegate) =>
       time != oldDelegate.time ||
       dominant != oldDelegate.dominant ||
-      accent != oldDelegate.accent;
+      accent != oldDelegate.accent ||
+      baseColour != oldDelegate.baseColour ||
+      deepColour != oldDelegate.deepColour ||
+      brightness != oldDelegate.brightness;
 }

@@ -178,7 +178,7 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
           if (mounted) setState(() => _ambiguous = probe);
       }
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = describeProviderError(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -225,7 +225,7 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
         _selected.clear();
         _status = page.items.isEmpty
             ? 'No files came back.'
-            : '${page.items.length} file(s)'
+            : '${page.items.length == 1 ? '1 file' : '${page.items.length} files'}'
                 '${page.skippedUnsafe > 0 ? ' · ${page.skippedUnsafe} unsafe link(s) skipped' : ''}';
       });
       final active = _active;
@@ -233,7 +233,7 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
         await _store.touch(active.id, DateTime.now().millisecondsSinceEpoch);
       }
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = describeProviderError(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -259,6 +259,39 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
     await _runItems(() async => _service.resolveLink(
         active, _secondLink.text.trim(),
         credential: await _store.credential(active.id)));
+  }
+
+  /// 4.2 audit: Retry re-runs whatever the last failing action was —
+  /// connect (when nothing is connected yet), or the active provider's
+  /// search / files / resolve depending on its mode.
+  Future<void> _retryLast() async {
+    final active = _active;
+    if (active == null) {
+      await _connect();
+      return;
+    }
+    switch (active.mode) {
+      case ProviderMode.search:
+        if (_search.text.trim().isNotEmpty) {
+          await _doSearch();
+        } else {
+          await _retryConnectActive(active);
+        }
+      case ProviderMode.files:
+        await _loadFiles();
+      case ProviderMode.link:
+        if (_secondLink.text.trim().isNotEmpty) {
+          await _doResolve();
+        } else {
+          await _retryConnectActive(active);
+        }
+    }
+  }
+
+  Future<void> _retryConnectActive(ConnectedProvider p) async {
+    if (mounted) setState(() => _error = null);
+    await _runItems(() async => _service.files(p,
+        credential: await _store.credential(p.id)));
   }
 
   Future<String> _import(ConnectedProvider p, ProviderItem item, File f) async {
@@ -350,10 +383,10 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
             ? 'Cancelled.'
             : messages.length == 1
                 ? messages.first
-                : '${messages.length} file(s) processed. ${messages.first}');
+                : '${messages.length} files processed. ${messages.first}');
       }
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = describeProviderError(e));
     } finally {
       if (mounted) {
         setState(() {
@@ -455,7 +488,20 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
           ],
           if (_error != null) ...[
             const SizedBox(height: 12),
-            Text(_error!, style: const TextStyle(color: Color(0xFFFFD9CC))),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(_error!,
+                      style: const TextStyle(color: Color(0xFFFFD9CC))),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: _busy ? null : _retryLast,
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
           ],
           if (_status != null) ...[
             const SizedBox(height: 12),
@@ -548,9 +594,16 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
               ),
             if (_items.isNotEmpty) ...[
               const SizedBox(height: 16),
-              Text('${_items.length} file(s)',
-                  style: const TextStyle(
-                      color: Color(0xFFFAF9F5), fontWeight: FontWeight.w700)),
+              // 4.2 audit fix: proper singular/plural, one line, never a
+              // vertical "1 file(s)" wrap in a narrow column.
+              Text(
+                _items.length == 1 ? '1 file' : '${_items.length} files',
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    color: Color(0xFFFAF9F5), fontWeight: FontWeight.w700),
+              ),
               Wrap(alignment: WrapAlignment.end, children: [
                 TextButton(
                   onPressed: _busy || _selected.isEmpty
@@ -602,7 +655,7 @@ class _ProviderScreenState extends ConsumerState<ProviderScreen> {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: Color(0xFF7FD0EE)),
+          borderSide: const BorderSide(color: Color(0xFFFF9BB0)),
         ),
       );
 

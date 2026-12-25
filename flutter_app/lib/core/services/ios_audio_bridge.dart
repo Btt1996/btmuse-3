@@ -90,13 +90,16 @@ class IosAudioBridge {
   static bool _handlerRegistered = false;
   static void Function(double positionSec, double durationSec, bool isPlaying, String processingState)? _onPosition;
   static void Function(String trackId)? _onCompleted;
+  static void Function(String trackId, double durationSec)? _onCrossfadeCompleted;
 
   static void setEventCallbacks({
     required void Function(double positionSec, double durationSec, bool isPlaying, String processingState) onPosition,
     required void Function(String trackId) onCompleted,
+    void Function(String trackId, double durationSec)? onCrossfadeCompleted,
   }) {
     _onPosition = onPosition;
     _onCompleted = onCompleted;
+    _onCrossfadeCompleted = onCrossfadeCompleted;
     if (_handlerRegistered) return;
     _handlerRegistered = true;
     _channel.setMethodCallHandler((call) async {
@@ -114,6 +117,10 @@ class IosAudioBridge {
       } else if (call.method == 'onNativeCompleted') {
         final trackId = (args['trackId'] as String?) ?? '';
         _onCompleted?.call(trackId);
+      } else if (call.method == 'onCrossfadeCompleted') {
+        final trackId = (args['trackId'] as String?) ?? '';
+        final dur = (args['durationSeconds'] as num?)?.toDouble() ?? 0.0;
+        _onCrossfadeCompleted?.call(trackId, dur);
       }
     });
   }
@@ -147,6 +154,7 @@ class IosAudioBridge {
     try {
       await _channel.invokeMethod<void>('applyAudioSettings', {
         'volumeMultiplier': settings.volumeMultiplier,
+        'playbackVolume': settings.playbackVolume,
         'limiterEnabled': settings.limiterEnabled,
         'normalizeVolume': settings.normalizeVolume,
         'eqPreset': settings.eqPreset,

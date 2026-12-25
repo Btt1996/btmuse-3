@@ -2,7 +2,9 @@
 // their provider zoo, backend config and download manager with the screens
 // that used them: what remains is the library, playback, Telegram (the
 // import path that works) and shell state.
+import 'package:flutter/material.dart' show Color;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:btmu/app/sea/cover_colour.dart';
 import 'package:btmu/app/theme/btt_theme_variant.dart';
 import 'package:btmu/core/deep_link.dart';
 import 'package:btmu/core/networking/api_client.dart';
@@ -130,3 +132,39 @@ final themeVariantProvider =
 /// user-imported font loaded at startup, null for the built-in fonts.
 /// `BttMusicApp` passes it to `BttTheme.buildDarkTheme`.
 final customFontFamilyProvider = StateProvider<String?>((ref) => null);
+
+/// Current track, seeded with the handler's loaded track so the sea
+/// (and anything else watching) is correct on the first frame, then
+/// following every track change.
+final currentTrackProvider = StreamProvider<Track?>((ref) async* {
+  final handler = ref.watch(audioHandlerProvider);
+  yield handler.currentTrack;
+  yield* handler.currentTrackStream;
+});
+
+/// Whether playback is actually playing (not merely loaded/paused).
+/// The living sea drifts only while this is true.
+final isPlayingProvider = StreamProvider<bool>((ref) async* {
+  final handler = ref.watch(audioHandlerProvider);
+  yield handler.playbackState.value.playing;
+  yield* handler.playbackState.map((state) => state.playing).distinct();
+});
+
+/// Dominant colour of the current track's cover, extracted once per
+/// track change from the local artwork file and cached per track id
+/// + artwork path (cover_colour.dart). Null when there is no track,
+/// no cover, only remote artwork (never fetched just for colour), or
+/// the cover is unreadable — the sea then uses the deep-sea field.
+/// While a new cover extracts, Riverpod keeps the previous colour,
+/// so the sea cross-fades cover-to-cover with no intermediate cut.
+final coverColourProvider = FutureProvider<Color?>((ref) async {
+  final Track? track = ref.watch(currentTrackProvider).value;
+  if (track == null) return null;
+  final CoverRgb? rgb = await CoverColourCache.instance.colourFor(
+    trackId: track.id,
+    artworkPath: track.artworkPath,
+    artworkUrl: track.artworkUrl,
+  );
+  if (rgb == null) return null;
+  return Color.fromARGB(255, rgb.r, rgb.g, rgb.b);
+});

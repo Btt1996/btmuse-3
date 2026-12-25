@@ -3,9 +3,13 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../../app/sea/living_sea.dart';
+import '../../app/theme/btt_theme.dart';
+import '../../app/theme/btt_theme_variant.dart';
 import '../../app/sharbon/sharbon_engine.dart';
 import '../../app/sharbon/sharbon_overlay.dart' show sharbonModSettings;
 import '../../core/networking/safe_url.dart';
+import '../addons/addon_models.dart';
+import '../addons/addons_screen.dart' show AddonStore;
 import '../provider/provider_models.dart';
 import '../provider/provider_store.dart';
 import 'mod_models.dart';
@@ -74,6 +78,10 @@ class ModRuntime {
     // Charbon mod settings reset every apply: disabling/removing the
     // mod (or safe mode) returns Sharbon to built-in defaults.
     sharbonModSettings.value = SharbonModSettings.defaults;
+    // 4.2 (item 4): a full UI redesign theme mod overrides the whole
+    // palette; reset it on every apply so disabling/removing restores
+    // the built-in look exactly.
+    BttColors.clearUiOverride();
     registeredProviders.clear();
     seaDominantOverrides.clear();
     final applied = <String>[];
@@ -122,6 +130,26 @@ class ModRuntime {
           if (!mod.manifest.permissions.contains('ui.theme')) {
             throw const ModException(
                 'Theme module without ui.theme permission.');
+          }
+          // 4.2 (item 4): a FULL UI redesign may be imported here. If
+          // the module carries a `ui` object (complete palette + shape +
+          // density), it replaces the whole theme, not just the sea
+          // dominants. Validated by contrast: a redesign may not make
+          // the sea unreadable under ivory text.
+          final ui = map['ui'];
+          if (ui is Map) {
+            final parsed = _parseUiRedesign(ui);
+            if (parsed != null) {
+              BttColors.applyUiOverride(parsed);
+              applied.add('ui-redesign:${mod.id}');
+              notes.add(
+                  'UI redesign "${mod.manifest.name}" applied — full palette, '
+                  'shape and density replaced.');
+            } else {
+              notes.add(
+                  'Theme "${mod.manifest.name}": the ui block was invalid — '
+                  'built-in look kept.');
+            }
           }
           final pages = map['pages'] is Map ? map['pages'] as Map : const {};
           var count = 0;
@@ -227,8 +255,124 @@ class ModRuntime {
           notes.add('Font module "${mod.manifest.name}" recorded; '
               'custom font loading uses Settings font import.');
           applied.add('font:${mod.id}');
+        case 'addon':
+          // 4.2 (item 5): an addon mini-app definition. Validated through
+          // AddonSpec.fromJson; written to documents/addons/ so it shows
+          // in the Addons menu.
+          final spec = AddonSpec.fromJson(map);
+          if (spec == null) {
+            throw const ModException('Addon module is not a valid addon spec.');
+          }
+          await AddonStore.save(spec);
+          applied.add('addon:${spec.id}');
+          notes.add('Addon "${spec.name}" added to the Addons menu.');
       }
     }
+  }
+
+  /// Parses a full-UI-redesign `ui` block into a [BttThemeTokens].
+  ///
+  /// Shape (all keys optional except the colours that must be present):
+  ///   {
+  ///     "dark": true,
+  ///     "bgObsidian": "#0A0A09", "bgElevated": "#10181C", "bgCard": "#141E24",
+  ///     "bgCardHighlight": "#1C2A30",
+  ///     "borderSubtle": "#33FFFFFF", "borderStrong": "#55FFFFFF",
+  ///     "accentViolet": "#57B6D9", "accentMagenta": "#E0704F",
+  ///     "accentPink": "#7FD0EE",
+  ///     "accentGradient": ["#1282AF", "#57B6D9", "#E0704F"],
+  ///     "glassSurface": "#14FFFFFF",
+  ///     "gold": "#FAF9F5", "goldDeep": "#9E9688", "goldBright": "#FFFFFF",
+  ///     "silk": "#06384D", "plum": "#4A1E14",
+  ///     "success": "#34D399", "textPrimary": "#FAF9F5",
+  ///     "textSecondary": "#C9D4D8", "textMuted": "#9E9688",
+  ///     "danger": "#EF4444", "warning": "#F59E0B",
+  ///     "cardRadius": 24,
+  ///     "density": "standard"   // compact | standard | comfortable
+  ///   }
+  ///
+  /// Returns null when the block is unusable (missing a required colour
+  /// or a dominant too bright for ivory text) — the app keeps its look.
+  static BttThemeTokens? _parseUiRedesign(Map ui) {
+    Color? col(String key) => parseColor(ui[key]);
+    final bgObsidian = col('bgObsidian');
+    final bgElevated = col('bgElevated');
+    final bgCard = col('bgCard');
+    final textPrimary = col('textPrimary');
+    final textSecondary = col('textSecondary');
+    final textMuted = col('textMuted');
+    final gold = col('gold');
+    if (bgObsidian == null ||
+        bgElevated == null ||
+        bgCard == null ||
+        textPrimary == null ||
+        textSecondary == null ||
+        textMuted == null ||
+        gold == null) {
+      return null;
+    }
+    // Contrast guard: the dark world must stay readable. A redesign that
+    // makes the background too light is rejected (the built-in look is
+    // kept) rather than shipped unreadable.
+    if (bgObsidian.computeLuminance() > 0.55) return null;
+    final gradRaw = ui['accentGradient'];
+    final gradColours = <Color>[];
+    if (gradRaw is List) {
+      for (final c in gradRaw) {
+        final parsed = parseColor(c);
+        if (parsed != null) gradColours.add(parsed);
+      }
+    }
+    final accentViolet = col('accentViolet') ?? col('accentPink') ?? gold;
+    final accentMagenta = col('accentMagenta') ?? accentViolet;
+    final accentPink = col('accentPink') ?? gold;
+    final gradient = gradColours.length >= 2
+        ? LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: gradColours,
+          )
+        : LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [accentViolet, accentPink, accentMagenta],
+          );
+    final radiusRaw = ui['cardRadius'];
+    final radius = radiusRaw is num
+        ? radiusRaw.toDouble().clamp(4.0, 40.0)
+        : 24.0;
+    final density = switch (ui['density']) {
+      'compact' => VisualDensity.compact,
+      'comfortable' => VisualDensity.comfortable,
+      _ => VisualDensity.standard,
+    };
+    return BttThemeTokens(
+      variant: BttThemeVariant.signature,
+      bgObsidian: bgObsidian,
+      bgElevated: bgElevated,
+      bgCard: bgCard,
+      bgCardHighlight: col('bgCardHighlight') ?? bgCard,
+      borderSubtle: col('borderSubtle') ?? const Color(0x1FFFFFFF),
+      borderStrong: col('borderStrong') ?? const Color(0x38FFFFFF),
+      accentViolet: accentViolet,
+      accentMagenta: accentMagenta,
+      accentPink: accentPink,
+      accentGradient: gradient,
+      glassSurface: col('glassSurface') ?? const Color(0x14FFFFFF),
+      gold: gold,
+      goldDeep: col('goldDeep') ?? gold,
+      goldBright: col('goldBright') ?? textPrimary,
+      silk: col('silk') ?? bgElevated,
+      plum: col('plum') ?? bgCard,
+      success: col('success') ?? const Color(0xFF34D399),
+      textPrimary: textPrimary,
+      textSecondary: textSecondary,
+      textMuted: textMuted,
+      danger: col('danger') ?? const Color(0xFFEF4444),
+      warning: col('warning') ?? const Color(0xFFF59E0B),
+      cardRadius: radius,
+      listDensity: density,
+    );
   }
 
   /// Validates/clamps a declarative charbon module:

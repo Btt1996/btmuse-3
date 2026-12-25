@@ -63,6 +63,14 @@ import UIKit
           result(nil)
         case "exportBackupFile":
           self.exportBackupFile(arguments: call.arguments, result: result)
+        case "sharedInboxPaths":
+          // 4.2: files dropped into the App Group container by the Share
+          // Extension (group.com.ahmed.btmu / share_inbox). Returned as
+          // absolute paths so Dart can import them through the normal
+          // library import path; already-imported entries are deleted.
+          result(self.sharedInboxPaths())
+        case "clearSharedInbox":
+          result(self.clearSharedInbox())
         default:
           result(FlutterMethodNotImplemented)
         }
@@ -153,6 +161,40 @@ import UIKit
   ) -> Bool {
     bridgeChannel?.invokeMethod("onLink", arguments: url.absoluteString)
     return true
+  }
+
+  // MARK: - Share Extension inbox (4.2)
+
+  /// Files the Share Extension wrote into the App Group container, sorted
+  /// oldest-first so they import in the order they were shared.
+  private func sharedInboxPaths() -> [String] {
+    guard let container = FileManager.default
+      .containerURL(forSecurityApplicationGroupIdentifier: "group.com.ahmed.btmu")
+    else { return [] }
+    let inbox = container.appendingPathComponent("share_inbox", isDirectory: true)
+    guard let urls = try? FileManager.default.contentsOfDirectory(
+      at: inbox, includingPropertiesForKeys: [.contentModificationDateKey])
+    else { return [] }
+    let sorted = urls.sorted { a, b in
+      let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+      let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+      return da < db
+    }
+    return sorted.map { $0.path }
+  }
+
+  private func clearSharedInbox() -> Int {
+    guard let container = FileManager.default
+      .containerURL(forSecurityApplicationGroupIdentifier: "group.com.ahmed.btmu")
+    else { return 0 }
+    let inbox = container.appendingPathComponent("share_inbox", isDirectory: true)
+    guard let urls = try? FileManager.default.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil)
+    else { return 0 }
+    var removed = 0
+    for url in urls {
+      if (try? FileManager.default.removeItem(at: url)) != nil { removed += 1 }
+    }
+    return removed
   }
 
   // MARK: - exportBackupFile (streaming backup save)

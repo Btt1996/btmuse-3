@@ -29,7 +29,7 @@ void main() {
     test('dominants are BT palette colours or their shades/tints', () {
       // Palette: ivory #FAF9F5, black #141413, blue #006491,
       // terracotta #C04D36, warm #E5E1D6, stone #9E9688, red
-      // #E60012. Dark six use the colour or a dark shade, bright
+      // #8B192E. Dark six use the colour or a dark shade, bright
       // six the colour or an ivory tint (tool/generate_app_icons.py).
       const expected = {
         'obsidian': '#141413',
@@ -199,7 +199,7 @@ void main() {
       await pumpSection(tester);
 
       expect(find.text('Change icon'), findsOneWidget);
-      expect(find.text('Default (system)'), findsOneWidget);
+      expect(find.text('Default · Crimson'), findsOneWidget);
       expect(find.text('Dark'), findsOneWidget);
       expect(find.text('Bright'), findsOneWidget);
       for (final o in appIconOptions) {
@@ -233,11 +233,11 @@ void main() {
       messenger.setMockMethodCallHandler(_channel, (call) async {
         return call.method == 'getCurrent' ? 'bt_blue' : null;
       });
-      // Real btsansfont so the screenshot reads like the app.
+      // Real Instrument Serif/Inter so the screenshot reads like the app.
       await tester.runAsync(() async {
-        final loader = FontLoader('btsansfont')
-          ..addFont(rootBundle.load('assets/fonts/btsansfont-Regular.ttf'))
-          ..addFont(rootBundle.load('assets/fonts/btsansfont-Bold.ttf'));
+        final loader = FontLoader('Inter')
+          ..addFont(rootBundle.load('assets/fonts/Inter-Regular.ttf'))
+          ..addFont(rootBundle.load('assets/fonts/Inter-Bold.ttf'));
         await loader.load();
         // MaterialIcons glyphs (check badge) from the SDK bundle.
         final root = Platform.environment['FLUTTER_ROOT'] ??

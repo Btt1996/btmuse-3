@@ -23,9 +23,9 @@ import 'package:btmu/features/playlist_import/remote_video_player_screen.dart';
 import 'package:btmu/features/playlist_import/stream_audio_player_screen.dart';
 
 Future<void> _loadFonts() async {
-  final loader = FontLoader('btsansfont')
-    ..addFont(rootBundle.load('assets/fonts/btsansfont-Regular.ttf'))
-    ..addFont(rootBundle.load('assets/fonts/btsansfont-Bold.ttf'));
+  final loader = FontLoader('Inter')
+    ..addFont(rootBundle.load('assets/fonts/Inter-Regular.ttf'))
+    ..addFont(rootBundle.load('assets/fonts/Inter-Bold.ttf'));
   await loader.load();
   await _loadMaterialIcons();
 }

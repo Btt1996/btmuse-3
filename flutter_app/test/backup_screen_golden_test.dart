@@ -67,9 +67,9 @@ BtmuArchivePreview _preview() => BtmuArchivePreview(
     );
 
 Future<void> _loadFonts() async {
-  final loader = FontLoader('btsansfont')
-    ..addFont(rootBundle.load('assets/fonts/btsansfont-Regular.ttf'))
-    ..addFont(rootBundle.load('assets/fonts/btsansfont-Bold.ttf'));
+  final loader = FontLoader('Inter')
+    ..addFont(rootBundle.load('assets/fonts/Inter-Regular.ttf'))
+    ..addFont(rootBundle.load('assets/fonts/Inter-Bold.ttf'));
   await loader.load();
   // MaterialIcons from the Flutter SDK, same approach as
   // golden_4_0_test.dart; absence only degrades icons to boxes.

@@ -22,6 +22,44 @@ enum TagEmbedResult {
   sidecarOnly,
 }
 
+/// Text tags saved into the song file itself (Ahmed 2026-12-25).
+/// Null field = leave that tag alone; empty string = clear it.
+class SongTags {
+  const SongTags({this.title, this.artist, this.album, this.genre});
+  final String? title;
+  final String? artist;
+  final String? album;
+  final String? genre;
+  bool get isEmpty =>
+      title == null && artist == null && album == null && genre == null;
+  @override
+  bool operator ==(Object other) =>
+      other is SongTags &&
+      other.title == title &&
+      other.artist == artist &&
+      other.album == album &&
+      other.genre == genre;
+  @override
+  int get hashCode => Object.hash(title, artist, album, genre);
+  @override
+  String toString() =>
+      'SongTags(title: $title, artist: $artist, album: $album, genre: $genre)';
+}
+
+class TagSaveResult {
+  const TagSaveResult(this.result, {this.backupPath});
+  final TagEmbedResult result;
+
+  /// True when tags were written into the file itself; false means the
+  /// format cannot hold them (e.g. WAV) and the caller must keep the
+  /// data DB-only. The file was left unchanged in that case.
+  bool get embeddedInFile => result == TagEmbedResult.embedded;
+  bool get dbOnly => !embeddedInFile;
+
+  /// Hidden sibling backup of the pre-save file, when kept.
+  final String? backupPath;
+}
+
 /// Pure-Dart cover-art embedder.
 ///
 /// Supported in-file formats: MP3 (ID3v2.3/2.4 APIC), M4A/MP4 (`covr`),
@@ -64,55 +102,151 @@ abstract final class TagWriter {
     if (image.isEmpty) {
       throw const TagWriterException('Cover image is empty.');
     }
-    final mime = mimeType.trim().toLowerCase();
-    if (mime.isEmpty) {
+    if (mimeType.trim().isEmpty) {
       throw const TagWriterException('Cover MIME type is empty.');
     }
+    final saved = await saveMetadata(
+      file: file,
+      format: format,
+      tags: const SongTags(),
+      image: image,
+      mimeType: mimeType,
+      keepBackup: false,
+    );
+    return saved.result;
+  }
+
+  /// Writes title/artist/album/genre (+ optional [cover]) into the
+  /// song file itself. Null field = leave alone, empty = clear.
+  /// Unsupported formats (WAV/AAC/unknown) return a DB-only result
+  /// ([TagSaveResult.dbOnly]) and the file is left unchanged.
+  static Future<TagSaveResult> writeMetadata({
+    required File file,
+    required String format,
+    String? title,
+    String? artist,
+    String? album,
+    String? genre,
+    Uint8List? cover,
+    String? coverMimeType,
+    bool keepBackup = true,
+  }) =>
+      saveMetadata(
+        file: file,
+        format: format,
+        tags:
+            SongTags(title: title, artist: artist, album: album, genre: genre),
+        image: cover,
+        mimeType: coverMimeType,
+        keepBackup: keepBackup,
+      );
+
+  /// Saves [tags] (title/artist/album/genre) and optionally [image] cover
+  /// INTO the song file itself: MP3 ID3 TIT2/TPE1/TALB/TCON+APIC, FLAC
+  /// Vorbis TITLE/ARTIST/ALBUM/GENRE+PICTURE, M4A ©nam/©ART/©alb/©gen+covr,
+  /// Ogg TITLE/ARTIST/ALBUM/GENRE+METADATA_BLOCK_PICTURE.
+  /// Unsupported formats (WAV etc.) return DB-only, file untouched.
+  ///
+  /// Safe: new bytes are built in memory, verified by re-parsing
+  /// tags+cover, written to a temp sibling, re-verified from disk,
+  /// the original is copied to a hidden `.btmu-backup` sibling,
+  /// then the temp is renamed over the original (atomic). Any
+  /// failure leaves the original intact.
+  static Future<TagSaveResult> saveMetadata({
+    required File file,
+    required String format,
+    required SongTags tags,
+    Uint8List? image,
+    String? mimeType,
+    bool keepBackup = true,
+  }) async {
     final normalized = _normalizeFormat(format);
     if (!_supported.contains(normalized)) {
-      return TagEmbedResult.sidecarOnly;
+      return const TagSaveResult(TagEmbedResult.sidecarOnly);
     }
-
+    final cover = (image == null || image.isEmpty) ? null : image;
+    if (tags.isEmpty && cover == null) {
+      throw const TagWriterException('Nothing to save into the song file.');
+    }
+    final mime = (mimeType ?? 'image/jpeg').trim().toLowerCase();
     final Uint8List original;
     try {
       original = await file.readAsBytes();
     } on FileSystemException catch (e) {
       throw TagWriterException('Cannot read ${file.path}: ${e.message}');
     }
+    final updated = _embedBytes(original, normalized, cover, mime, tags: tags);
+    _verifySave(updated, normalized, tags, cover);
 
-    final updated = _embedBytes(original, normalized, image, mime);
-    _verify(updated, normalized, image);
-
-    final temp = File(
-      '${file.path}.btmu-tag-$pid-'
-      '${DateTime.now().microsecondsSinceEpoch}.tmp',
-    );
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    final temp = File('${file.path}.btmu-tag-$pid-$stamp.tmp');
+    final dir = file.parent.path;
+    final base = file.path.split(Platform.pathSeparator).last;
+    final backup = File('$dir${Platform.pathSeparator}.$base.btmu-backup');
     var renamed = false;
     try {
       await temp.writeAsBytes(updated, flush: true);
-      // Re-parse what actually landed on disk before replacing anything.
-      _verify(await temp.readAsBytes(), normalized, image);
+      _verifySave(await temp.readAsBytes(), normalized, tags, cover);
+      if (keepBackup) {
+        final backupTemp = File('${backup.path}.$stamp.tmp');
+        await backupTemp.writeAsBytes(original, flush: true);
+        await backupTemp.rename(backup.path);
+      }
       await temp.rename(file.path);
       renamed = true;
     } on TagWriterException {
       rethrow;
     } on FileSystemException catch (e) {
-      throw TagWriterException(
-        'Cannot replace ${file.path}: ${e.message}',
-      );
+      throw TagWriterException('Cannot replace ${file.path}: ${e.message}');
     } finally {
-      if (!renamed) {
+      if (!renamed && await temp.exists()) {
         try {
-          if (await temp.exists()) {
-            await temp.delete();
-          }
-        } on FileSystemException {
-          // Best effort: the original is intact either way.
-        }
+          await temp.delete();
+        } on FileSystemException {/* original intact */}
       }
     }
-    return TagEmbedResult.embedded;
+    return TagSaveResult(TagEmbedResult.embedded,
+        backupPath: keepBackup ? backup.path : null);
   }
+
+  static void _verifySave(
+      Uint8List bytes, String format, SongTags tags, Uint8List? image) {
+    if (image != null && image.isNotEmpty) _verify(bytes, format, image);
+    final read = extractTags(bytes, format);
+    bool mismatch(String? want, String? got) =>
+        want != null && (got ?? '') != want.trim();
+    if (mismatch(tags.title, read.title) ||
+        mismatch(tags.artist, read.artist) ||
+        mismatch(tags.album, read.album) ||
+        mismatch(tags.genre, read.genre)) {
+      throw const TagWriterException(
+          'Verification failed: re-parsed tags do not match.');
+    }
+  }
+
+  /// Reads title/artist/album/genre tags from [bytes] of [format].
+  static SongTags extractTags(Uint8List bytes, String format) {
+    final normalized = _normalizeFormat(format);
+    if (!_supported.contains(normalized)) return const SongTags();
+    try {
+      return switch (normalized) {
+        'mp3' => _extractMp3Tags(bytes),
+        'm4a' || 'mp4' => _extractMp4Tags(bytes),
+        'flac' => _extractFlacTags(bytes),
+        _ => _extractOggTags(bytes),
+      };
+    } on TagWriterException {
+      rethrow;
+    } on RangeError catch (e) {
+      throw TagWriterException('Malformed $normalized file: $e');
+    } on FormatException catch (e) {
+      throw TagWriterException('Malformed $normalized file: ${e.message}');
+    }
+  }
+
+  /// Alias for [extractTags] (verify-after-write readback).
+  static SongTags extractMetadata(Uint8List bytes, String format) =>
+      extractTags(bytes, format);
 
   /// Extracts the embedded front-cover image from [bytes] of [format].
   ///
@@ -166,15 +300,16 @@ String _normalizeFormat(String format) {
 Uint8List _embedBytes(
   Uint8List bytes,
   String format,
-  Uint8List image,
-  String mime,
-) {
+  Uint8List? image,
+  String mime, {
+  SongTags? tags,
+}) {
   try {
     return switch (format) {
-      'mp3' => _embedMp3(bytes, image, mime),
-      'm4a' || 'mp4' => _embedMp4(bytes, image, mime),
-      'flac' => _embedFlac(bytes, image, mime),
-      _ => _embedOgg(bytes, image, mime),
+      'mp3' => _embedMp3(bytes, image, mime, tags: tags),
+      'm4a' || 'mp4' => _embedMp4(bytes, image, mime, tags: tags),
+      'flac' => _embedFlac(bytes, image, mime, tags: tags),
+      _ => _embedOgg(bytes, image, mime, tags: tags),
     };
   } on TagWriterException {
     rethrow;
@@ -483,7 +618,8 @@ _Id3Tag? _parseId3(Uint8List bytes) {
   return _Id3Tag(version, frames, audioStart);
 }
 
-Uint8List _embedMp3(Uint8List bytes, Uint8List image, String mime) {
+Uint8List _embedMp3(Uint8List bytes, Uint8List? image, String mime,
+    {SongTags? tags}) {
   if (bytes.isEmpty) {
     throw const TagWriterException('MP3 file is empty.');
   }
@@ -493,17 +629,47 @@ Uint8List _embedMp3(Uint8List bytes, Uint8List image, String mime) {
 
   // APIC: encoding, MIME + NUL, picture type 3, description + terminator,
   // image bytes. UTF-8 (3) exists in v2.4; v2.3 uses ISO-8859-1 (0).
-  final apic = BytesBuilder(copy: false)
-    ..addByte(version == 4 ? 3 : 0)
-    ..add(ascii.encode(mime))
-    ..addByte(0)
-    ..addByte(3)
-    ..addByte(0)
-    ..add(image);
+  Uint8List textFrame(String value) {
+    if (version == 4) {
+      return Uint8List.fromList([3, ...utf8.encode(value.trim())]);
+    }
+    // v2.3: UTF-16LE with BOM (encoding 1) so Arabic/French survive.
+    final b = BytesBuilder(copy: false)..add([1, 0xff, 0xfe]);
+    for (final unit in value.trim().codeUnits) {
+      b.add([unit & 0xff, (unit >> 8) & 0xff]);
+    }
+    return b.toBytes();
+  }
 
+  final replaced = <String>{
+    if (image != null) 'APIC',
+    if (tags?.title != null) 'TIT2',
+    if (tags?.artist != null) 'TPE1',
+    if (tags?.album != null) 'TALB',
+    if (tags?.genre != null) 'TCON',
+  };
   final frames = <_Id3Frame>[
-    ...?existing?.frames.where((frame) => frame.id != 'APIC'),
-    _Id3Frame('APIC', 0, apic.toBytes()),
+    ...?existing?.frames.where((frame) => !replaced.contains(frame.id)),
+    if (tags?.title?.trim().isNotEmpty ?? false)
+      _Id3Frame('TIT2', 0, textFrame(tags!.title!)),
+    if (tags?.artist?.trim().isNotEmpty ?? false)
+      _Id3Frame('TPE1', 0, textFrame(tags!.artist!)),
+    if (tags?.album?.trim().isNotEmpty ?? false)
+      _Id3Frame('TALB', 0, textFrame(tags!.album!)),
+    if (tags?.genre?.trim().isNotEmpty ?? false)
+      _Id3Frame('TCON', 0, textFrame(tags!.genre!)),
+    if (image != null)
+      _Id3Frame(
+          'APIC',
+          0,
+          (BytesBuilder(copy: false)
+                ..addByte(version == 4 ? 3 : 0)
+                ..add(ascii.encode(mime))
+                ..addByte(0)
+                ..addByte(3)
+                ..addByte(0)
+                ..add(image))
+              .toBytes()),
   ];
 
   final body = BytesBuilder(copy: false);
@@ -539,6 +705,49 @@ Uint8List _embedMp3(Uint8List bytes, Uint8List image, String mime) {
     ..add(bodyBytes)
     ..add(Uint8List.sublistView(bytes, audioStart));
   return builder.toBytes();
+}
+
+SongTags _extractMp3Tags(Uint8List bytes) {
+  final tag = _parseId3(bytes);
+  if (tag == null) return const SongTags();
+  String? read(String id) {
+    for (final f in tag.frames) {
+      if (f.id != id || f.data.isEmpty) continue;
+      final enc = f.data[0];
+      final body = f.data.sublist(1);
+      final String text;
+      if (enc == 3) {
+        text = utf8.decode(body, allowMalformed: true);
+      } else if (enc == 1 || enc == 2) {
+        var start = 0;
+        var little = enc == 1;
+        if (body.length >= 2 && body[0] == 0xff && body[1] == 0xfe) {
+          start = 2;
+          little = true;
+        } else if (body.length >= 2 && body[0] == 0xfe && body[1] == 0xff) {
+          start = 2;
+          little = false;
+        }
+        final units = <int>[];
+        for (var i = start; i + 1 < body.length; i += 2) {
+          units.add(little
+              ? body[i] | (body[i + 1] << 8)
+              : (body[i] << 8) | body[i + 1]);
+        }
+        text = String.fromCharCodes(units);
+      } else {
+        text = latin1.decode(body);
+      }
+      return text.replaceAll('\u0000', '').trim();
+    }
+    return null;
+  }
+
+  return SongTags(
+      title: read('TIT2'),
+      artist: read('TPE1'),
+      album: read('TALB'),
+      genre: read('TCON'));
 }
 
 Uint8List? _extractMp3(Uint8List bytes) {
@@ -651,10 +860,16 @@ class _FlacBlock {
   return (blocks, offset);
 }
 
-Uint8List _embedFlac(Uint8List bytes, Uint8List image, String mime) {
+Uint8List _embedFlac(Uint8List bytes, Uint8List? image, String mime,
+    {SongTags? tags}) {
   final (blocks, audioStart) = _parseFlac(bytes);
-  final kept = blocks.where((block) => block.type != 6).toList()
-    ..add(_FlacBlock(6, _pictureStructure(image, mime)));
+  var kept = blocks.where((block) => image == null || block.type != 6).toList();
+  if (tags != null && !tags.isEmpty) {
+    kept = _flacWithTags(kept, tags);
+  }
+  if (image != null) {
+    kept.add(_FlacBlock(6, _pictureStructure(image, mime)));
+  }
   final builder = BytesBuilder(copy: false)..add(ascii.encode('fLaC'));
   for (var i = 0; i < kept.length; i++) {
     final block = kept[i];
@@ -670,6 +885,126 @@ Uint8List _embedFlac(Uint8List bytes, Uint8List image, String mime) {
   }
   builder.add(Uint8List.sublistView(bytes, audioStart));
   return builder.toBytes();
+}
+
+/// Vorbis comment block (type 4): vendor + KEY=value entries (LE).
+List<_FlacBlock> _flacWithTags(List<_FlacBlock> blocks, SongTags tags) {
+  final idx = blocks.indexWhere((b) => b.type == 4);
+  var vendor = utf8.encode('Btmus');
+  var entries = <String>[];
+  if (idx >= 0) {
+    try {
+      final parsed = _parseVorbisComment(blocks[idx].data);
+      vendor = parsed.$1;
+      entries = parsed.$2;
+    } on TagWriterException {
+      // Malformed existing comment block: replace it wholesale.
+    }
+  }
+  entries = _replaceTagEntries(entries, tags);
+  final block = _FlacBlock(4, _buildVorbisComment(vendor, entries));
+  final out = [...blocks];
+  if (idx >= 0) {
+    out[idx] = block;
+  } else {
+    out.insert(1, block); // after STREAMINFO
+  }
+  return out;
+}
+
+(Uint8List, List<String>) _parseVorbisComment(Uint8List data) {
+  var offset = 0;
+  Uint8List field() {
+    if (offset + 4 > data.length) {
+      throw const TagWriterException('Truncated Vorbis comment.');
+    }
+    final len = _u32le(data, offset);
+    offset += 4;
+    if (offset + len > data.length) {
+      throw const TagWriterException('Truncated Vorbis comment field.');
+    }
+    final v = Uint8List.fromList(data.sublist(offset, offset + len));
+    offset += len;
+    return v;
+  }
+
+  final vendor = field();
+  if (offset + 4 > data.length) {
+    throw const TagWriterException('Truncated Vorbis comment count.');
+  }
+  final count = _u32le(data, offset);
+  offset += 4;
+  final entries = <String>[
+    for (var i = 0; i < count; i++) utf8.decode(field(), allowMalformed: true),
+  ];
+  return (vendor, entries);
+}
+
+Uint8List _buildVorbisComment(Uint8List vendor, List<String> entries) {
+  final b = BytesBuilder(copy: false);
+  _addU32le(b, vendor.length);
+  b.add(vendor);
+  _addU32le(b, entries.length);
+  for (final e in entries) {
+    final bytes = utf8.encode(e);
+    _addU32le(b, bytes.length);
+    b.add(bytes);
+  }
+  return b.toBytes();
+}
+
+List<String> _replaceTagEntries(List<String> entries, SongTags tags) {
+  final wanted = <String, String?>{
+    'TITLE': tags.title,
+    'ARTIST': tags.artist,
+    'ALBUM': tags.album,
+    'GENRE': tags.genre,
+  };
+  final kept = entries.where((e) {
+    final eq = e.indexOf('=');
+    if (eq < 0) return true;
+    final key = e.substring(0, eq).toUpperCase();
+    // Null wanted value = leave alone; non-null (incl. '') replaces.
+    return !wanted.containsKey(key) || wanted[key] == null;
+  }).toList();
+  wanted.forEach((key, value) {
+    if (value != null && value.trim().isNotEmpty) {
+      kept.add('$key=${value.trim()}');
+    }
+  });
+  return kept;
+}
+
+SongTags _tagsFromEntries(List<String> entries) {
+  String? read(String key) {
+    for (final e in entries) {
+      final eq = e.indexOf('=');
+      if (eq > 0 && e.substring(0, eq).toUpperCase() == key) {
+        return e.substring(eq + 1).trim();
+      }
+    }
+    return null;
+  }
+
+  return SongTags(
+      title: read('TITLE'),
+      artist: read('ARTIST'),
+      album: read('ALBUM'),
+      genre: read('GENRE'));
+}
+
+SongTags _extractFlacTags(Uint8List bytes) {
+  final (blocks, _) = _parseFlac(bytes);
+  for (final block in blocks) {
+    if (block.type == 4) {
+      try {
+        return _tagsFromEntries(_parseVorbisComment(block.data).$2);
+      } on TagWriterException {
+        return const SongTags(); // malformed comment: no readable tags
+      }
+    }
+  }
+  return const SongTags();
 }
 
 Uint8List? _extractFlac(Uint8List bytes) {
@@ -942,7 +1277,8 @@ int _mp4DataType(String mime) => switch (mime) {
       _ => 13,
     };
 
-Uint8List _embedMp4(Uint8List bytes, Uint8List image, String mime) {
+Uint8List _embedMp4(Uint8List bytes, Uint8List? image, String mime,
+    {SongTags? tags}) {
   final topAtoms = _parseTopAtoms(bytes);
   final moovTop = topAtoms.where((atom) => atom.type == 'moov').toList();
   if (moovTop.isEmpty) {
@@ -969,18 +1305,35 @@ Uint8List _embedMp4(Uint8List bytes, Uint8List image, String mime) {
     );
   }
   final ilst = _childOrCreate(meta, 'ilst');
-  ilst.children!.removeWhere((child) => child.type == 'covr');
-
-  final dataPayload = BytesBuilder(copy: false);
-  _addU32be(dataPayload, _mp4DataType(mime));
-  _addU32be(dataPayload, 0); // Locale.
-  dataPayload.add(image);
-  ilst.children!.add(
-    _Atom(
-      'covr',
-      children: [_Atom('data', payload: dataPayload.toBytes())],
-    ),
-  );
+  if (image != null) {
+    ilst.children!.removeWhere((child) => child.type == 'covr');
+    final dataPayload = BytesBuilder(copy: false);
+    _addU32be(dataPayload, _mp4DataType(mime));
+    _addU32be(dataPayload, 0); // Locale.
+    dataPayload.add(image);
+    ilst.children!.add(
+      _Atom('covr', children: [_Atom('data', payload: dataPayload.toBytes())]),
+    );
+  }
+  // Text tags: ©nam/©ART/©alb/©gen (data type 1 UTF-8). ©gen is the
+  // iTunes custom-genre atom (gnre holds a numeric ID3 genre index).
+  final textAtoms = <String, String?>{
+    '\u00a9nam': tags?.title,
+    '\u00a9ART': tags?.artist,
+    '\u00a9alb': tags?.album,
+    '\u00a9gen': tags?.genre,
+  };
+  textAtoms.forEach((type, value) {
+    if (value == null) return; // leave alone; '' clears below
+    ilst.children!.removeWhere((child) => child.type == type);
+    if (value.trim().isEmpty) return;
+    final payload = BytesBuilder(copy: false);
+    _addU32be(payload, 1); // UTF-8
+    _addU32be(payload, 0);
+    payload.add(utf8.encode(value.trim()));
+    ilst.children!.add(
+        _Atom(type, children: [_Atom('data', payload: payload.toBytes())]));
+  });
 
   final oldMoovSize = moovRange.end - moovRange.start;
   var newMoov = _buildAtom(moov);
@@ -1001,6 +1354,43 @@ Uint8List _embedMp4(Uint8List bytes, Uint8List image, String mime) {
     }
   }
   return builder.toBytes();
+}
+
+SongTags _extractMp4Tags(Uint8List bytes) {
+  final topAtoms = _parseTopAtoms(bytes);
+  for (final top in topAtoms) {
+    if (top.type != 'moov') continue;
+    final moov = _parseAtoms(bytes, top.start, top.end, 0).single;
+    final udta = _findChild(moov, 'udta');
+    final meta = udta == null ? null : _findChild(udta, 'meta');
+    final ilst = meta == null ? null : _findChild(meta, 'ilst');
+    if (ilst == null) return const SongTags();
+    String? read(String type) {
+      final atom = _findChild(ilst, type);
+      if (atom == null) return null;
+      final children = atom.children ??
+          (atom.payload == null
+              ? const <_Atom>[]
+              : _parseAtoms(atom.payload!, 0, atom.payload!.length, 0));
+      for (final child in children) {
+        if (child.type == 'data' &&
+            child.payload != null &&
+            child.payload!.length >= 8) {
+          return utf8
+              .decode(child.payload!.sublist(8), allowMalformed: true)
+              .trim();
+        }
+      }
+      return null;
+    }
+
+    return SongTags(
+        title: read('\u00a9nam'),
+        artist: read('\u00a9ART'),
+        album: read('\u00a9alb'),
+        genre: read('\u00a9gen'));
+  }
+  return const SongTags();
 }
 
 Uint8List? _extractMp4(Uint8List bytes) {
@@ -1214,17 +1604,36 @@ bool _isPictureEntry(Uint8List entry) {
 
 Uint8List _buildOggCommentPacket(
   _OggComment comment,
-  Uint8List image,
-  String mime,
-) {
-  final entries =
-      comment.entries.where((entry) => !_isPictureEntry(entry)).toList()
-        ..add(
-          utf8.encode(
-            'METADATA_BLOCK_PICTURE='
-            '${base64.encode(_pictureStructure(image, mime))}',
-          ),
-        );
+  Uint8List? image,
+  String mime, {
+  SongTags? tags,
+}) {
+  final wanted = <String, String?>{
+    'TITLE': tags?.title,
+    'ARTIST': tags?.artist,
+    'ALBUM': tags?.album,
+    'GENRE': tags?.genre,
+  };
+  String keyOf(Uint8List entry) {
+    final eq = entry.indexOf(0x3d);
+    if (eq < 0) return '';
+    return ascii.decode(entry.sublist(0, eq), allowInvalid: true).toUpperCase();
+  }
+
+  final entries = comment.entries.where((entry) {
+    final key = keyOf(entry);
+    if (key == 'METADATA_BLOCK_PICTURE') return image == null;
+    return !wanted.containsKey(key) || wanted[key] == null;
+  }).toList();
+  wanted.forEach((key, value) {
+    if (value != null && value.trim().isNotEmpty) {
+      entries.add(utf8.encode('$key=${value.trim()}'));
+    }
+  });
+  if (image != null) {
+    entries.add(utf8.encode(
+        'METADATA_BLOCK_PICTURE=${base64.encode(_pictureStructure(image, mime))}'));
+  }
   final builder = BytesBuilder(copy: false)
     ..add(
       comment.isOpus
@@ -1242,6 +1651,13 @@ Uint8List _buildOggCommentPacket(
     builder.addByte(0x01); // Vorbis framing bit.
   }
   return builder.toBytes();
+}
+
+SongTags _extractOggTags(Uint8List bytes) {
+  final comment = _parseOggComment(_parseOgg(bytes));
+  return _tagsFromEntries([
+    for (final e in comment.entries) utf8.decode(e, allowMalformed: true),
+  ]);
 }
 
 final List<int> _oggCrcTable = () {
@@ -1366,14 +1782,15 @@ Uint8List _buildOgg(_OggStream stream) {
   return builder.toBytes();
 }
 
-Uint8List _embedOgg(Uint8List bytes, Uint8List image, String mime) {
+Uint8List _embedOgg(Uint8List bytes, Uint8List? image, String mime,
+    {SongTags? tags}) {
   final stream = _parseOgg(bytes);
   final comment = _parseOggComment(stream);
   stream.packets[0]
     ..granule = 0
     ..flushAfter = true;
   stream.packets[1]
-    ..bytes = _buildOggCommentPacket(comment, image, mime)
+    ..bytes = _buildOggCommentPacket(comment, image, mime, tags: tags)
     ..granule = 0
     ..flushAfter = true;
   if (!comment.isOpus && stream.packets.length > 2) {

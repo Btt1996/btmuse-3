@@ -54,7 +54,13 @@ class ProviderService {
       };
 
   Map<String, String> _authHeaders(ProviderManifest m, String? credential) {
-    if (credential == null || credential.isEmpty || !m.needsAuth) return {};
+    if (credential == null || credential.isEmpty) return {};
+    // Item 54: some live providers (the BT VK worker) require a
+    // Bearer token on search yet declare no auth in their manifest.
+    // A credential the user explicitly entered for this provider is
+    // sent as Bearer even then; SafeFetcher still restricts auth
+    // headers to the manifest's declared hosts + base host.
+    if (!m.needsAuth) return {'Authorization': 'Bearer $credential'};
     return switch (m.authType) {
       ProviderAuthType.token => {'Authorization': 'Bearer $credential'},
       ProviderAuthType.basic => {

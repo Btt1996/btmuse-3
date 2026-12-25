@@ -273,6 +273,65 @@ class ProviderException implements Exception {
   String toString() => message;
 }
 
+/// 4.2 audit: turn raw transport failures ("host answered HTTP 502.")
+/// into something a person can act on, while keeping the real status
+/// code visible — never hidden behind a bare "HTTP 502/503". The UI
+/// shows this text with a Retry button beside it.
+String describeProviderError(Object error) {
+  final raw = error.toString();
+  // Item 40: the server's own error text (SafeFetcher appends it as
+  // "Server said: …", already bounded) is surfaced verbatim under the
+  // friendly line — never replaced by generic copy. Bounded again
+  // here so no caller can flood the UI.
+  final saidAt = raw.indexOf('Server said: ');
+  var serverText =
+      saidAt < 0 ? '' : raw.substring(saidAt + 'Server said: '.length).trim();
+  if (serverText.length > 240) {
+    serverText = '${serverText.substring(0, 240)}…';
+  }
+  String withServer(String friendly) =>
+      serverText.isEmpty ? friendly : '$friendly\nServer said: $serverText';
+  final status = RegExp(r'HTTP (\d{3})').firstMatch(raw)?.group(1);
+  if (status != null) {
+    final n = int.tryParse(status) ?? 0;
+    if (n == 502 || n == 503 || n == 504) {
+      return withServer(
+          'The provider is temporarily unavailable (HTTP $status). '
+          'This is the provider\'s server, not Btmus — wait a moment and '
+          'tap Retry.');
+    }
+    if (n == 401 || n == 403) {
+      return withServer('The provider refused access (HTTP $status). '
+          'Check the credential, or reconnect to this provider.');
+    }
+    if (n == 404) {
+      return withServer('The provider has no endpoint at that address '
+          '(HTTP 404). Check the link, then tap Retry.');
+    }
+    if (n == 429) {
+      return withServer('The provider is rate-limiting this phone '
+          '(HTTP 429). Wait a minute and tap Retry.');
+    }
+    if (n >= 500) {
+      return withServer('The provider had a server error (HTTP $status). '
+          'Wait a moment and tap Retry.');
+    }
+    return withServer(
+        'The provider answered HTTP $status. Tap Retry, or check the link.');
+  }
+  if (raw.contains('timed out') || raw.contains('TimeoutException')) {
+    return withServer('The provider did not answer in time. Check your '
+        'connection and tap Retry.');
+  }
+  if (raw.contains('SocketException') ||
+      raw.contains('Failed host lookup') ||
+      raw.contains('Connection')) {
+    return withServer('Could not reach the provider. Check Wi-Fi / '
+        'mobile data, then tap Retry.');
+  }
+  return raw;
+}
+
 /// Download host outside manifest hosts + base host: ask user once.
 class ProviderHostConfirmation extends ProviderException {
   final String host;

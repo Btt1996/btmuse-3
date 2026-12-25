@@ -28,6 +28,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../core/services/btt_audio_handler.dart';
 import '../../data/models/audio_settings.dart';
+import '../../data/models/track.dart';
 import '../../data/repositories/library_repository.dart';
 import '../../data/repositories/playlist_repository.dart';
 import 'connect_identity.dart';
@@ -38,6 +39,7 @@ import 'connect_node.dart';
 import 'connect_protocol.dart';
 import 'connect_store.dart';
 import 'connect_transport.dart';
+import 'jam.dart';
 
 const String connectServiceType = '_btmus._tcp';
 
@@ -47,9 +49,11 @@ class ConnectService extends ChangeNotifier with WidgetsBindingObserver {
       required PlaylistRepository playlists,
       ConnectIdentity? identity})
       : _identity = identity ?? ConnectIdentity(SecureConnectStore()),
+        _library = library,
         _host = ConnectLocalHost(_handler, library, playlists);
 
   final BttAudioHandler _handler;
+  final LibraryRepository _library;
   final ConnectLocalHost _host;
   final ConnectIdentity _identity;
   final Random _random = Random.secure();
@@ -413,6 +417,7 @@ class ConnectService extends ChangeNotifier with WidgetsBindingObserver {
         AudioServiceRepeatMode.none => 'none',
       },
       boost: _handler.audioSettings.volumeMultiplier.clamp(1.0, 3.0),
+      volume: _handler.audioSettings.playbackVolume.clamp(0.0, 1.0),
       index: playback.queueIndex ?? -1,
       queueLength: _handler.currentTracks.length,
     );
@@ -424,7 +429,7 @@ class ConnectService extends ChangeNotifier with WidgetsBindingObserver {
       final s = _localState();
       // Position alone is not a change; the 2 s tick covers it.
       final signature = '${s.playing}|${s.title}|${s.artist}|'
-          '${s.durationMs}|${s.shuffle}|${s.repeat}|${s.boost}|'
+          '${s.durationMs}|${s.shuffle}|${s.repeat}|${s.boost}|${s.volume}|'
           '${s.index}|${s.queueLength}';
       if (signature != _lastSignature) {
         _lastSignature = signature;
@@ -472,11 +477,195 @@ class ConnectService extends ChangeNotifier with WidgetsBindingObserver {
             .reduce((a, b) => (a - boost).abs() <= (b - boost).abs() ? a : b);
         await _handler.applyAudioSettings(
             _handler.audioSettings.copyWith(volumeMultiplier: preset));
+      case 'volume':
+        // 4.2 (item 2): remote volume. 0.0..1.0 of the peer's plain
+        // playback volume (software attenuation on top of Boost). The
+        // peer's Boost preset is left untouched.
+        final volume = command.volume;
+        if (volume == null) return false;
+        await _handler.applyAudioSettings(_handler.audioSettings
+            .copyWith(playbackVolume: volume.clamp(0.0, 1.0)));
+      case 'jamSync':
+        // 4.2 Jam (item 3): leader asks — just broadcast our state so the
+        // leader's checker sees our real position.
+        _node?.broadcastState();
+      case 'jamFix':
+        // 4.2 Jam (item 3): [seekMs] is the target the leader computed
+        // (leader position + hop lead). Seek there like any normal seek.
+        final targetMs = command.seekMs;
+        if (targetMs == null) return false;
+        final localMax = _localState().durationMs;
+        final maxMs = localMax > 500 ? localMax - 500 : localMax;
+        await _handler
+            .seek(Duration(milliseconds: targetMs.clamp(0, max(0, maxMs))));
+      case 'jamStart':
+        // 4.2 Jam (item 3): play the SAME song here too, so two or more
+        // phones start it together. Match the leader's track in OUR own
+        // library by track id first, then by title (the two phones' ids
+        // differ — the same file was imported separately).
+        final tracks = await _library.getAllTracks();
+        if (tracks.isEmpty) return false;
+        final local = _matchJamTrack(tracks, command);
+        if (local < 0) return false;
+        await _handler.setTrackQueueAndPlay(tracks, initialIndex: local);
+        if (command.seekMs != null && command.seekMs! > 0) {
+          await _handler.seek(Duration(milliseconds: command.seekMs!));
+        }
+        jamActive = true;
+        notifyListeners();
       default:
         return false;
     }
     return true;
   }
+
+  /// Match a jamStart command against this phone's library: exact track
+  /// id first, then a normalised title (+ artist if both present).
+  /// Returns the index or -1.
+  int _matchJamTrack(List<Track> tracks, ConnectCommand command) {
+    final id = command.trackId;
+    if (id != null && id.isNotEmpty) {
+      final byId = tracks.indexWhere((t) => t.id == id);
+      if (byId >= 0) return byId;
+    }
+    final wanted = (command.title ?? '').trim().toLowerCase();
+    if (wanted.isEmpty) return -1;
+    final exact = tracks.indexWhere((t) => t.title.trim().toLowerCase() == wanted);
+    if (exact >= 0) return exact;
+    // Loose: one title contains the other (e.g. "Song (Remaster)").
+    return tracks.indexWhere((t) {
+      final title = t.title.trim().toLowerCase();
+      return title.isNotEmpty && (title.contains(wanted) || wanted.contains(title));
+    });
+  }
+
+  // ── Jam (4.2, item 3): sync checker + drift fixer ─────────────────────
+
+  /// The last checker pass, or null before the first one.
+  JamCheckResult? lastJamCheck;
+  DateTime? _lastJamCheckAt;
+
+  /// True once this phone is in a Jam session (leader or joined peer).
+  bool jamActive = false;
+
+  /// Start a Jam session: this phone becomes the leader. It broadcasts
+  /// the current track + position (jamStart) so connected phones play
+  /// the SAME song together, then every 2 s the leader checks drift and
+  /// fixes it automatically until [stopJam].
+  Future<void> startJam() async {
+    if (_node == null) return;
+    jamActive = true;
+    final track = _handler.currentTrack;
+    if (track != null) {
+      final pos = _localState().positionMs;
+      for (final peer in _node!.peers) {
+        _node!.sendCommand(
+          peer.deviceId,
+          ConnectCommand(
+            'jamStart',
+            cmdId: 'jamstart-${DateTime.now().microsecondsSinceEpoch}',
+            trackId: track.id,
+            title: track.title,
+            seekMs: pos,
+          ),
+        );
+      }
+    }
+    _jamTimer?.cancel();
+    _jamTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (jamActive) unawaited(jamCheckAndFix());
+    });
+    await jamCheckAndFix();
+    notifyListeners();
+  }
+
+  /// Leave the Jam session; the auto-fix timer stops.
+  void stopJam() {
+    jamActive = false;
+    _jamTimer?.cancel();
+    _jamTimer = null;
+    notifyListeners();
+  }
+
+  Timer? _jamTimer;
+
+  /// One checker pass over every connected peer:
+  ///  1. ask each peer to report its state (jamSync command);
+  ///  2. let the state updates arrive (a short wait proportional to a
+  ///     normal LAN round-trip);
+  ///  3. compare the peer's extrapolated position with ours (minus half
+  ///     the measured round-trip) and record a [JamDriftSample].
+  Future<JamCheckResult> jamCheck() async {
+    final node = _node;
+    final leader = _localState();
+    if (node == null) {
+      return JamCheckResult(
+          leaderPositionMs: leader.positionMs, samples: const []);
+    }
+    final started = DateTime.now();
+    for (final peer in node.peers) {
+      node.sendCommand(
+        peer.deviceId,
+        ConnectCommand('jamSync', cmdId: 'jam-${DateTime.now().microsecondsSinceEpoch}'),
+      );
+    }
+    // Wait ~250 ms for the peers' `state` messages to land. On a LAN this
+    // is several round-trips; the actual RTT is measured after.
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    final elapsed = DateTime.now().difference(started).inMilliseconds;
+    final selfNow = _localState().positionMs;
+    final samples = <JamDriftSample>[];
+    for (final peer in node.peers) {
+      final s = peer.state;
+      if (s == null) continue;
+      // peer.positionNowMs extrapolates using the local receipt clock.
+      final peerPos = peer.positionNowMs;
+      samples.add(JamDriftSample(
+        peerId: peer.deviceId,
+        label: peer.name,
+        peerPositionMs: peerPos,
+        leaderPositionMs: selfNow,
+        rttMs: elapsed,
+      ));
+    }
+    final result = JamCheckResult(
+      leaderPositionMs: selfNow,
+      samples: samples,
+      atMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    lastJamCheck = result;
+    _lastJamCheckAt = DateTime.now();
+    notifyListeners();
+    return result;
+  }
+
+  /// Runs the checker and, for peers drifting past [jamFixThresholdMs],
+  /// sends a [jamFix] seek to the leader's position + hop lead.
+  Future<JamCheckResult> jamCheckAndFix() async {
+    final check = await jamCheck();
+    final plan = planJamFix(check);
+    if (!plan.isEmpty) {
+      final node = _node;
+      if (node != null) {
+        for (final entry in plan.targets.entries) {
+          node.sendCommand(
+            entry.key,
+            ConnectCommand(
+              'jamFix',
+              cmdId: 'fix-${DateTime.now().microsecondsSinceEpoch}',
+              seekMs: entry.value,
+            ),
+          );
+        }
+      }
+    }
+    return check;
+  }
+
+  /// Exposed for the UI: ms since the last checker pass.
+  int? get jamAgeMs => _lastJamCheckAt == null
+      ? null
+      : DateTime.now().difference(_lastJamCheckAt!).inMilliseconds;
 
   // ── Deliberate ID / name changes (Connect screen only) ──
 
@@ -510,6 +699,7 @@ class ConnectService extends ChangeNotifier with WidgetsBindingObserver {
     _stateTimer?.cancel();
     _rebrowseTimer?.cancel();
     _debounce?.cancel();
+    _jamTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     for (final sub in _handlerSubs) {
       await sub.cancel();

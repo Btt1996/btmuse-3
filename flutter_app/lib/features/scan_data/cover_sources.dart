@@ -7,8 +7,10 @@ import 'package:btmu/core/networking/safe_url.dart';
 
 /// Keyless cover-art lookup for tracks with missing artwork.
 ///
-/// Chain: MusicBrainz recording search -> Cover Art Archive
-/// `front-500` (primary), then Deezer public search. No API keys.
+/// Chain (live-tested 2026-12-25, 5 songs incl. Arabic): iTunes
+/// Search primary (5/5 with covers), then Deezer (403 from test
+/// network), then MusicBrainz/Cover Art Archive (flaky 503, often
+/// no releases). No API keys. Custom sources still run first.
 /// Every request goes through [SafeFetcher] (SSRF-guarded) unless a
 /// [CoverFetcher] is injected (tests). MusicBrainz requests are
 /// serialized through a queue at <= 1 request/second, per their
@@ -38,6 +40,11 @@ CoverFetcher _resolveFetch(SafeFetcher? fetcher, CoverFetcher? fetch) {
       safe.fetch(uri, headers: headers, maxBytes: maxBytes);
 }
 
+/// Public alias so the custom cover source (4.2, item 7) can reuse the
+/// same fetch seam without duplicating the SafeFetcher default.
+CoverFetcher resolveCoverFetch({SafeFetcher? fetcher, CoverFetcher? fetch}) =>
+    _resolveFetch(fetcher, fetch);
+
 /// What we know about a track that needs a cover.
 class CoverQuery {
   const CoverQuery({
@@ -60,6 +67,7 @@ class CoverCandidate {
     required this.title,
     required this.artist,
     required this.album,
+    this.genre = '',
     this.durationSeconds,
     required this.coverUrl,
     required this.source,
@@ -69,6 +77,10 @@ class CoverCandidate {
   final String title;
   final String artist;
   final String album;
+
+  /// Genre when the source provides one (iTunes primaryGenreName,
+  /// MusicBrainz recording tags); '' when unknown.
+  final String genre;
   final int? durationSeconds;
   final String coverUrl;
 
@@ -80,6 +92,7 @@ class CoverCandidate {
         title: title,
         artist: artist,
         album: album,
+        genre: genre,
         durationSeconds: durationSeconds,
         coverUrl: coverUrl,
         source: source,
@@ -231,6 +244,7 @@ List<CoverCandidate> parseMusicBrainz(String jsonString) {
     final title = _asString(recording['title']);
     if (title.isEmpty) continue;
     final artist = _musicBrainzArtist(recording['artist-credit']);
+    final genre = _musicBrainzGenre(recording['tags']);
     final lengthMs = recording['length'];
     final durationSeconds =
         lengthMs is num && lengthMs > 0 ? (lengthMs / 1000).round() : null;
@@ -252,6 +266,7 @@ List<CoverCandidate> parseMusicBrainz(String jsonString) {
         title: title,
         artist: artist,
         album: _asString(release['title']),
+        genre: genre,
         durationSeconds: durationSeconds,
         coverUrl:
             'https://coverartarchive.org/release/${release['id']}/front-500',
@@ -260,6 +275,23 @@ List<CoverCandidate> parseMusicBrainz(String jsonString) {
     }
   }
   return candidates;
+}
+
+String _musicBrainzGenre(Object? tags) {
+  if (tags is! List) return '';
+  var best = '';
+  var bestCount = -1;
+  for (final tag in tags) {
+    if (tag is! Map) continue;
+    final name = _asString(tag['name']);
+    final count = tag['count'] is num ? (tag['count'] as num).toInt() : 0;
+    if (name.isNotEmpty && count > bestCount) {
+      best = name;
+      bestCount = count;
+    }
+  }
+  // MusicBrainz tags are lowercase folksonomy; present capitalized.
+  return best.isEmpty ? '' : best[0].toUpperCase() + best.substring(1);
 }
 
 String _musicBrainzArtist(Object? credit) {
@@ -325,7 +357,7 @@ class DeezerCoverSource implements CoverSource {
   }
 }
 
-/// iTunes Search keyless fallback.
+/// iTunes Search keyless primary (live-tested 2026-12-25: 5/5).
 class ItunesCoverSource implements CoverSource {
   @override
   String get name => 'iTunes';
@@ -389,6 +421,7 @@ List<CoverCandidate> parseItunes(String jsonString) {
       title: title,
       artist: _asString(e['artistName']),
       album: _asString(e['collectionName']),
+      genre: _asString(e['primaryGenreName']),
       durationSeconds: ms is num && ms > 0 ? (ms / 1000).round() : null,
       coverUrl: art,
       source: 'itunes',
@@ -451,13 +484,10 @@ class CoverSearchService {
     List<CoverSource>? sources,
     SafeFetcher? fetcher,
     CoverFetcher? fetch,
+    List<CoverSource> customSources = const [],
   })  : _fetch = _resolveFetch(fetcher, fetch),
         _sources = sources ??
-            [
-              DeezerCoverSource(fetcher: fetcher, fetch: fetch),
-              ItunesCoverSource(fetcher: fetcher, fetch: fetch),
-              MusicBrainzCoverSource(fetcher: fetcher, fetch: fetch),
-            ];
+            sourcesWithCustom(customSources, fetcher: fetcher, fetch: fetch);
 
   final CoverFetcher _fetch;
   final List<CoverSource> _sources;
@@ -475,12 +505,12 @@ class CoverSearchService {
     final results = await Future.wait([
       for (final source in _sources)
         source.search(query).then(
-              (candidates) => candidates,
-              onError: (_) {
-                failed.add(source.name);
-                return const <CoverCandidate>[];
-              },
-            ),
+          (candidates) => candidates,
+          onError: (_) {
+            failed.add(source.name);
+            return const <CoverCandidate>[];
+          },
+        ),
     ]);
 
     final byUrl = <String, CoverCandidate>{};
@@ -514,7 +544,7 @@ class CoverSearchService {
   }
 
   static int _sourceRank(String source) =>
-      switch (source) { 'deezer' => 0, 'itunes' => 1, _ => 2 };
+      switch (source) { 'itunes' => 0, 'deezer' => 1, _ => 2 };
 
   /// Downloads [candidate]'s cover through the safe fetcher,
   /// capped at [coverMaxBytes]. The bytes must really be JPEG or
@@ -560,6 +590,34 @@ class CoverSearchService {
       return 'image/jpeg';
     }
     throw const FormatException('Cover is not a JPEG or PNG image.');
+  }
+
+  /// 4.2 (item 7): public image check for the custom cover source. Same
+  /// magic-byte + dimension validation; returns the MIME or null.
+  static String? validateImageBytes(Uint8List bytes) {
+    try {
+      return _validateImage(bytes);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// 4.2 (item 7): builds the source list including the user's custom
+  /// sources (set in Settings → Cover check custom source). Pure helper
+  /// so the wiring is unit-testable.
+  static List<CoverSource> sourcesWithCustom(
+    List<CoverSource> custom, {
+    SafeFetcher? fetcher,
+    CoverFetcher? fetch,
+    String preferred = 'itunes',
+  }) {
+    final all = <String, CoverSource>{
+      'itunes': ItunesCoverSource(fetcher: fetcher, fetch: fetch),
+      'deezer': DeezerCoverSource(fetcher: fetcher, fetch: fetch),
+      'musicbrainz': MusicBrainzCoverSource(fetcher: fetcher, fetch: fetch),
+    };
+    final first = all.remove(preferred) ?? all.remove('itunes')!;
+    return [for (final c in custom) c, first, ...all.values];
   }
 
   static void _checkDimensions(int width, int height) {

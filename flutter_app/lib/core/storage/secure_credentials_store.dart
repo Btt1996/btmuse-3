@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../app/theme/btt_theme_variant.dart';
@@ -14,6 +16,8 @@ class SecureCredentialsStore {
   // fields (Shazam, VK, backend, bridge, Piped/Invidious, Jamendo) have
   // no accessors any more, so nothing in the app can read old values.
   static const _volumeMultKey = 'btmu_audio_volume_mult';
+  static const _playbackVolumeKey = 'btmu_audio_playback_volume';
+  static const _boostOver100Key = 'btmu_audio_boost_over_100_enabled';
   static const _limiterKey = 'btmu_audio_limiter';
   static const _normalizeKey = 'btmu_audio_normalize';
   static const _eqPresetKey = 'btmu_audio_eq_preset';
@@ -46,8 +50,46 @@ class SecureCredentialsStore {
     if (token == null || token.trim().isEmpty) {
       await _secureStorage.delete(key: _telegramTokenKey);
     } else {
+      await _recordKeyHistory('telegram', token.trim());
       await _secureStorage.write(key: _telegramTokenKey, value: token.trim());
     }
+  }
+
+  // Key history (Ahmed): old keys stay in Keychain, UI shows dates
+  // only — keys are never displayed. Select by date to reuse privately.
+  Future<void> _recordKeyHistory(String kind, String token) async {
+    final key = 'btmu_${kind}_key_history';
+    final raw = await _secureStorage.read(key: key);
+    final list = raw == null ? <dynamic>[] : jsonDecode(raw) as List;
+    if (list.any((e) => e is Map && e['token'] == token)) return;
+    list.add({'date': DateTime.now().toIso8601String(), 'token': token});
+    await _secureStorage.write(key: key, value: jsonEncode(list));
+  }
+
+  /// Dates only, newest first. No key material leaves secure storage.
+  Future<List<DateTime>> keyHistoryDates(String kind) async {
+    final raw = await _secureStorage.read(key: 'btmu_${kind}_key_history');
+    if (raw == null) return const [];
+    final list = jsonDecode(raw) as List;
+    return [
+      for (final e in list.reversed)
+        if (e is Map) DateTime.parse(e['date'] as String)
+    ];
+  }
+
+  /// Select a saved key by its date; applied invisibly as current.
+  Future<bool> selectKeyByDate(String kind, DateTime date) async {
+    final raw = await _secureStorage.read(key: 'btmu_${kind}_key_history');
+    if (raw == null) return false;
+    for (final e in jsonDecode(raw) as List) {
+      if (e is Map && e['date'] == date.toIso8601String()) {
+        await _secureStorage.write(
+            key: kind == 'telegram' ? _telegramTokenKey : _botLinkTokenKey,
+            value: e['token'] as String);
+        return true;
+      }
+    }
+    return false;
   }
 
   /// The download bot's token for the bot-link import (batch 2, item 4).
@@ -59,6 +101,7 @@ class SecureCredentialsStore {
     if (token == null || token.trim().isEmpty) {
       await _secureStorage.delete(key: _botLinkTokenKey);
     } else {
+      await _recordKeyHistory('botlink', token.trim());
       await _secureStorage.write(key: _botLinkTokenKey, value: token.trim());
     }
   }
@@ -80,6 +123,9 @@ class SecureCredentialsStore {
         : (prefs.getInt(_remixCrossfadeKey) ?? 6).toDouble();
     final settings = AudioSettings(
       volumeMultiplier: prefs.getDouble(_volumeMultKey) ?? 1.0,
+      playbackVolume: (prefs.getDouble(_playbackVolumeKey) ?? 1.0)
+          .clamp(0.0, 1.0)
+          .toDouble(),
       limiterEnabled: prefs.getBool(_limiterKey) ?? true,
       normalizeVolume: prefs.getBool(_normalizeKey) ?? true,
       // Phase 3, C-3: playbackSpeed is persisted now; the native engine
@@ -89,6 +135,7 @@ class SecureCredentialsStore {
           .clamp(0.5, 2.0)
           .toDouble(),
       eqPreset: prefs.getString(_eqPresetKey) ?? 'Balanced',
+      boostOver100Enabled: prefs.getBool(_boostOver100Key) ?? false,
       crossfadeEnabled: migratedCrossfadeEnabled,
       crossfadeSeconds: migratedCrossfadeSeconds.clamp(1.0, 15.0).toDouble(),
     );
@@ -101,11 +148,13 @@ class SecureCredentialsStore {
   Future<void> saveAudioSettings(AudioSettings settings) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble(_volumeMultKey, settings.volumeMultiplier);
+    await prefs.setDouble(_playbackVolumeKey, settings.playbackVolume);
     await prefs.setBool(_limiterKey, settings.limiterEnabled);
     await prefs.setBool(_normalizeKey, settings.normalizeVolume);
     await prefs.setDouble(
         _playbackSpeedKey, settings.playbackSpeed.clamp(0.5, 2.0).toDouble());
     await prefs.setString(_eqPresetKey, settings.eqPreset);
+    await prefs.setBool(_boostOver100Key, settings.boostOver100Enabled);
     await prefs.setBool(_crossfadeEnabledKey, settings.crossfadeEnabled);
     await prefs.setDouble(_crossfadeSecondsKey,
         settings.crossfadeSeconds.clamp(1.0, 15.0).toDouble());

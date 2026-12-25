@@ -1,8 +1,3 @@
-import 'dart:convert';
-import 'dart:io';
-
-import 'package:flutter_js/flutter_js.dart';
-
 import '../../core/networking/safe_url.dart';
 import 'mod_models.dart';
 
@@ -126,11 +121,12 @@ class ModHost {
   }
 }
 
-/// Runs a mod script hook. On iOS/Android the real QuickJS engine
-/// (flutter_js) evaluates it with a btmus.* prelude that records
-/// intents; elsewhere (tests/desktop) the built-in deterministic
-/// mini interpreter runs the same subset. Either way: step/time
-/// quota, no FS, no eval of remote code, no tokens in scope.
+/// Runs a mod script hook using the built-in deterministic mini
+/// interpreter only. Btmus 4.2 removed the third-party QuickJS engine
+/// (flutter_js) from the app entirely: no arbitrary JS runtime ships in
+/// the binary. Mods are declarative (Layer A); the restricted hook
+/// vocabulary below is the only scripting surface that remains, with a
+/// step/time quota, no FS, no eval, no tokens in scope.
 abstract final class ModScriptEngine {
   static const maxSteps = 200000;
   static const timeout = Duration(seconds: 2);
@@ -140,70 +136,14 @@ abstract final class ModScriptEngine {
     required String hook,
     required Map<String, Object?> input,
     required ModHost host,
-    bool forceMini = false,
+    bool forceMini = true,
   }) async {
     host.intents.clear();
-    if (!forceMini && (Platform.isIOS || Platform.isAndroid)) {
-      try {
-        return _runQuickJs(source, hook, input, host);
-      } on ModException {
-        rethrow; // script/permission error: never re-run in mini
-      } catch (_) {
-        // Engine unavailable on this build: fall through to mini.
-        // Clear any partially recorded intents first (no double run).
-        host.intents.clear();
-      }
-    }
     final interp = _MiniJs(host.bridge);
     final value = interp.run(source, hook, input).timeout(timeout,
         onTimeout: () =>
             throw const ModException('Mod script timed out (2s quota).'));
     return ModScriptResult(value: await value, intents: List.of(host.intents));
-  }
-
-  static ModScriptResult _runQuickJs(
-      String source, String hook, Map<String, Object?> input, ModHost host) {
-    final js = getJavascriptRuntime();
-    try {
-      final prelude = '''
-var __intents = [];
-var __library = ${host.manifest.permissions.contains('library.read') ? jsonEncode(host.librarySnapshot) : '[]'};
-var __storage = ${host.manifest.permissions.contains('storage') ? jsonEncode(host.storage) : '{}'};
-var btmus = {
-  library: { list: function(){ return __library; },
-             search: function(q){ q=String(q).toLowerCase();
-               return __library.filter(function(t){
-                 return (t.title+' '+t.artist).toLowerCase().indexOf(q)>=0; }); } },
-  storage: { get: function(k){ return __storage[k]; },
-             set: function(k,v){ __intents.push(['storage.set',k,v]); } },
-  http: { get: function(u){ __intents.push(['http.get',u]); return ''; } },
-  downloads: { enqueue: function(u,m){ __intents.push(['downloads.enqueue',u,m||{}]); } },
-  ui: { registerScreen: function(id,title){ __intents.push(['ui.screen',id,title]); } }
-};
-''';
-      final result = js.evaluate(
-          '$prelude\n$source\n;JSON.stringify({value: $hook(${jsonEncode(input)}), intents: __intents});');
-      if (result.isError) {
-        throw ModException('Mod script error: ${result.stringResult}');
-      }
-      final decoded = jsonDecode(result.stringResult) as Map;
-      for (final raw in decoded['intents'] as List) {
-        final list = raw as List;
-        // Re-validate through the same bridge checks as mini engine.
-        final kind = list.first as String;
-        final args = list.skip(1).cast<Object?>().toList();
-        final fn = host.bridge[switch (kind) {
-          'ui.screen' => 'ui.registerScreen',
-          _ => kind,
-        }];
-        if (fn == null) throw ModException('Unknown mod intent "$kind".');
-        fn(args); // permission + host checks; records intent
-      }
-      return ModScriptResult(
-          value: decoded['value'], intents: List.of(host.intents));
-    } finally {
-      js.dispose();
-    }
   }
 }
 

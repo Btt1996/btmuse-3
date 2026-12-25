@@ -14,9 +14,9 @@ import 'package:btmu/features/provider/provider_service.dart';
 import 'package:btmu/features/provider/provider_store.dart';
 
 Future<void> _loadFonts() async {
-  final loader = FontLoader('btsansfont')
-    ..addFont(rootBundle.load('assets/fonts/btsansfont-Regular.ttf'))
-    ..addFont(rootBundle.load('assets/fonts/btsansfont-Bold.ttf'));
+  final loader = FontLoader('Inter')
+    ..addFont(rootBundle.load('assets/fonts/Inter-Regular.ttf'))
+    ..addFont(rootBundle.load('assets/fonts/Inter-Bold.ttf'));
   await loader.load();
   var dir = File(Platform.resolvedExecutable).parent;
   for (var i = 0; i < 6; i++) {

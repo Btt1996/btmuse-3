@@ -282,6 +282,9 @@ class _LyricsViewState extends State<LyricsView> {
     if (lyrics != null && lyrics.hasSyncedLyrics) {
       return NotificationListener<ScrollNotification>(
         onNotification: _onScrollNotification,
+        // No fixed extent here (item 47, deliberate): lyric lines
+        // wrap to variable heights and the active line grows
+        // (17 -> 21pt), so itemExtent would clip real lines.
         child: ListView.builder(
           controller: _scrollController,
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),

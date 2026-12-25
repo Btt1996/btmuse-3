@@ -115,6 +115,34 @@ class BttNativeBridge {
       throw const NativeBridgeUnavailable();
     }
   }
+
+  /// 4.2 (Share Extension): absolute paths of audio files shared from
+  /// other apps, copied into the App Group inbox by ShareExtension.
+  /// Empty on platforms/builds without the extension (or no bridge).
+  Future<List<String>> sharedInboxPaths() async {
+    try {
+      final raw = await _channel.invokeMethod<List<Object?>>(
+          'sharedInboxPaths');
+      if (raw == null) return const [];
+      return raw.whereType<String>().toList();
+    } on PlatformException {
+      return const [];
+    } on MissingPluginException {
+      return const [];
+    }
+  }
+
+  /// Removes every file still in the App Group inbox (after successful
+  /// import, or on explicit user clear).
+  Future<int> clearSharedInbox() async {
+    try {
+      return await _channel.invokeMethod<int>('clearSharedInbox') ?? 0;
+    } on PlatformException {
+      return 0;
+    } on MissingPluginException {
+      return 0;
+    }
+  }
 }
 
 /// This build's native side does not implement `btmu/native_bridge`.

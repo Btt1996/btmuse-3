@@ -31,6 +31,10 @@ class _ConnectRemoteScreenState extends State<ConnectRemoteScreen> {
   Timer? _tick;
   double? _scrubMs;
 
+  /// 4.2 (item 2): local drag value for the remote VOLUME slider while
+  /// the finger is down; committed to the peer on release.
+  double? _scrubVolume;
+
   @override
   void initState() {
     super.initState();
@@ -268,6 +272,41 @@ class _ConnectRemoteScreenState extends State<ConnectRemoteScreen> {
                   ],
                 ),
                 const SizedBox(height: BttSpacing.s24),
+                // 4.2 (item 2): remote VOLUME — attenuates the peer's
+                // plain player volume (0–100%). Separate from Boost.
+                Row(
+                  children: [
+                    Text('VOLUME',
+                        style: TextStyle(
+                            color: BttColors.textMuted,
+                            fontSize: 11.5,
+                            letterSpacing: 2.4)),
+                    const Spacer(),
+                    Text('${(state.volume * 100).round()}%',
+                        style: TextStyle(
+                            color: BttColors.textSecondary,
+                            fontSize: 11.5,
+                            fontFamily: 'monospace')),
+                  ],
+                ),
+                SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    activeTrackColor: BttColors.accentMagenta,
+                    inactiveTrackColor: BttColors.borderStrong,
+                    overlayShape: SliderComponentShape.noOverlay,
+                    trackHeight: 3,
+                  ),
+                  child: Slider(
+                    value: (_scrubVolume ?? state.volume).clamp(0.0, 1.0),
+                    onChanged: (v) => setState(() => _scrubVolume = v),
+                    onChangeEnd: (v) {
+                      setState(() => _scrubVolume = null);
+                      _send(ConnectCommand('volume',
+                          volume: v.clamp(0.0, 1.0)));
+                    },
+                  ),
+                ),
+                const SizedBox(height: BttSpacing.s16),
                 Row(
                   children: [
                     Text('BOOST',

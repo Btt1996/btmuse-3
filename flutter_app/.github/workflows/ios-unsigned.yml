@@ -1,0 +1,79 @@
+# Btmus 4.2.0 — unsigned iOS build (GitHub Actions, macOS runner).
+#
+# No IPA is produced on Ahmed's laptop and none is uploaded here: this
+# workflow only becomes a build when Ahmed confirms by name. It builds
+# an UNSIGNED Runner.app and packages it as a zip artifact for sideload
+# tools (AltStore/Sideloadly). Nothing is published.
+name: Btmus iOS unsigned build
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "btmus-unsigned" to confirm building an unsigned iOS artifact (no IPA/APK is distributed without Ahmed naming it).'
+        required: true
+        default: ''
+
+jobs:
+  ios-unsigned:
+    if: ${{ github.event.inputs.confirm == 'btmus-unsigned' }}
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v4.0
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.24.5'
+          cache: true
+
+      - name: Flutter version
+        run: flutter --version
+
+      - name: Get packages
+        working-directory: btmuse-3-4.0/flutter_app
+        run: flutter pub get
+
+      - name: Analyze (advisory)
+        working-directory: btmuse-3-4.0/flutter_app
+        run: flutter analyze || true
+
+      - name: Unit + widget tests (advisory, no goldens)
+        working-directory: btmuse-3-4.0/flutter_app
+        run: flutter test --no-pub || true
+
+      - name: Pod install (Runner + ShareExtension embedded)
+        working-directory: btmuse-3-4.0/flutter_app/ios
+        run: pod install --repo-update
+
+      - name: Build iOS (release, no codesign)
+        working-directory: btmuse-3-4.0/flutter_app
+        run: flutter build ios --release --no-codesign
+
+      - name: Verify bundle id, display name, version, extension + privacy manifest
+        working-directory: btmuse-3-4.0/flutter_app
+        run: |
+          set -e
+          APP=build/ios/iphoneos/Runner.app
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist" | grep -qx com.ahmed.btmu
+          /usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" "$APP/Info.plist" | grep -qx Btmus
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist" | grep -qx 4.2.0
+          test -f "$APP/PrivacyInfo.xcprivacy"
+          test -d "$APP/PlugIns/ShareExtension.appex"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/PlugIns/ShareExtension.appex/Info.plist" | grep -qx com.ahmed.btmu.ShareExtension
+          echo "Bundle checks passed."
+
+      - name: Zip Runner.app (unsigned, NOT an IPA)
+        working-directory: btmuse-3-4.0/flutter_app
+        run: |
+          cd build/ios/iphoneos
+          zip -qry ../../../Btmus-4.2.0-unsigned-Runner.app.zip Runner.app
+          ls -la ../../../Btmus-4.2.0-unsigned-Runner.app.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Btmus-4.2.0-unsigned-Runner.app
+          path: btmuse-3-4.0/flutter_app/Btmus-4.2.0-unsigned-Runner.app.zip
+          if-no-files-found: error

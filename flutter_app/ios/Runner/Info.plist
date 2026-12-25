@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Btt Music</string>
+	<string>Btmus</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -13,7 +13,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>BTmu</string>
+	<string>Btmus</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -30,6 +30,10 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Btmus Connect finds your other phone on the same Wi-Fi so you can control its playback directly, phone to phone.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Btmus only opens the photo you choose when you pick custom cover artwork for a song. It never scans or uploads your library.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_btmus._tcp</string>
@@ -37,6 +41,11 @@
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
+		<true/>
+		<!-- Targeted exception: plain-HTTP M3U/M3U8/HLS/live streams and
+		     provider links play through AVFoundation/URLSession media
+		     loading. Arbitrary loads stay OFF. -->
+		<key>NSAllowsArbitraryLoadsForMedia</key>
 		<true/>
 	</dict>
 	<key>UILaunchStoryboardName</key>

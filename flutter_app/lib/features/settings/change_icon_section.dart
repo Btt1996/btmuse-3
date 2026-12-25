@@ -99,7 +99,7 @@ class _ChangeIconSectionState extends State<ChangeIconSection> {
         _DefaultTile(
           selected: _loaded && _currentId == null,
           enabled: !_applying,
-          onTap: () => _apply(null, 'Default (system)'),
+          onTap: () => _apply(null, 'Default · Crimson'),
         ),
         const SizedBox(height: 16),
         _groupLabel(context, 'Dark'),
@@ -182,7 +182,8 @@ class _DefaultTile extends StatelessWidget {
               ClipRRect(
                 borderRadius: BorderRadius.circular(14),
                 child: Image.asset(
-                  'assets/images/btmus_icon.png',
+                  // 4.2 (item 11): the default icon IS the crimson icon.
+                  'assets/icons/icon_crimson.png',
                   width: 52,
                   height: 52,
                   fit: BoxFit.cover,
@@ -194,7 +195,7 @@ class _DefaultTile extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Default (system)',
+                      'Default · Crimson',
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
@@ -202,7 +203,7 @@ class _DefaultTile extends StatelessWidget {
                     ),
                     SizedBox(height: 2),
                     Text(
-                      'Follows light / dark appearance',
+                      'Crimson is the Btmus default',
                       style: TextStyle(fontSize: 12),
                     ),
                   ],

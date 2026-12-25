@@ -17,6 +17,15 @@ import 'package:btmu/features/provider/provider_store.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Btmus 4.2: hard artwork cache cap. The default Flutter image cache
+  // is allowed to grow to 100 MB / 1000 images, which on a 4 GB iPhone XS
+  // Max translates to memory pressure during library scrolls. Cap it
+  // hard: 48 MB and 160 images is plenty for the covers visible at any
+  // moment (each cover is decoded at display size, never full-res).
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 160
+    ..maximumSizeBytes = 48 * 1024 * 1024;
+
   final db = LocalDatabase.instance;
   // Guarded startup (Android white-screen fix): nothing before runApp()
   // may kill main(). A failure here is logged and the UI still starts;
@@ -61,7 +70,7 @@ Future<void> main() async {
       builder: () => BttAudioHandler(libraryRepo, store),
       config: const AudioServiceConfig(
         androidNotificationChannelId: 'com.ahmed.btmu.playback',
-        androidNotificationChannelName: 'Btt Music Playback',
+        androidNotificationChannelName: 'Btmus Playback',
         androidNotificationOngoing: true,
       ),
     );

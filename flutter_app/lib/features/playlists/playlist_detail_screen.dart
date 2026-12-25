@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:btmu/app/widgets/scroll_linked_item.dart';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -53,7 +54,8 @@ class PlaylistDetailScreen extends ConsumerWidget {
       final skipped = playlist.trackIds.length - tracks.length;
       if (savedPath == null) {
         messenger.showSnackBar(
-          const SnackBar(content: Text('Export cancelled — nothing was saved.')),
+          const SnackBar(
+              content: Text('Export cancelled — nothing was saved.')),
         );
       } else {
         messenger.showSnackBar(
@@ -97,7 +99,8 @@ class PlaylistDetailScreen extends ConsumerWidget {
           if (tracks.isNotEmpty)
             PopupMenuButton<String>(
               tooltip: 'Export playlist',
-              icon: Icon(Icons.ios_share_rounded, color: BttColors.accentViolet),
+              icon:
+                  Icon(Icons.ios_share_rounded, color: BttColors.accentViolet),
               onSelected: (format) =>
                   _export(context, livePlaylist, tracks, format),
               itemBuilder: (_) => const [
@@ -127,21 +130,26 @@ class PlaylistDetailScreen extends ConsumerWidget {
               ),
             )
           : ListView.builder(
+              // Fixed extent (item 47): TrackTile is 9 + 56 artwork + 9
+              // = 74 at textScale 1, same convention as Library's 101.
+              itemExtent: 74,
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 120),
               itemCount: tracks.length,
               itemBuilder: (context, idx) {
                 final t = tracks[idx];
-                return TrackTile(
+                return ScrollLinkedItem(
+                    child: TrackTile(
                   track: t,
                   isCurrent: handler.currentTrack?.id == t.id,
-                  onTap: () => handler.setTrackQueueAndPlay(tracks, initialIndex: idx),
+                  onTap: () =>
+                      handler.setTrackQueueAndPlay(tracks, initialIndex: idx),
                   onMorePressed: () async {
                     await ref
                         .read(playlistRepositoryProvider)
                         .removeTrackFromPlaylist(livePlaylist.id, t.id);
                     ref.invalidate(playlistsProvider);
                   },
-                );
+                ));
               },
             ),
     );

@@ -42,7 +42,9 @@
 //   Spacing inside full_screen_player.dart / mini_player.dart is owned by
 //   another stream and is not touched here.
 // ──────────────────────────────────────────────────────────────────────────
+import 'package:btmu/app/theme/font_scope.dart';
 import 'package:flutter/material.dart';
+import 'package:btmu/app/theme/bt_flow_tokens.dart';
 import 'package:btmu/app/theme/btt_theme_variant.dart';
 
 class BttColors {
@@ -93,14 +95,30 @@ class BttColors {
   /// The variant currently applied. [tokens] is its token set.
   static BttThemeVariant currentVariant = BttThemeVariant.signature;
 
-  static BttThemeTokens get tokens => tokensFor(currentVariant);
+  static BttThemeTokens get tokens => _uiOverride ?? tokensFor(currentVariant);
 
-  /// Swaps the whole palette to [variant]. Idempotent and cheap; call
-  /// it before the first build and on every theme change, then rebuild
-  /// the app (the MaterialApp watches the theme provider).
-  static void applyVariant(BttThemeVariant variant) {
-    final t = tokensFor(variant);
-    currentVariant = variant;
+  /// 4.2 (item 4): a full UI redesign imported through Import settings
+  /// supplies its own complete token set (palette + radius + density).
+  /// When set it wins over the variant tokens, and [applyVariant] still
+  /// updates the statics so code reading them sees the redesign.
+  static BttThemeTokens? _uiOverride;
+
+  static bool get hasUiOverride => _uiOverride != null;
+
+  /// Installs a full redesign token set and applies it immediately.
+  static void applyUiOverride(BttThemeTokens tokens) {
+    _uiOverride = tokens;
+    applyVariant(currentVariant);
+  }
+
+  /// Removes the redesign override (disable / remove / safe mode).
+  static void clearUiOverride() {
+    if (_uiOverride == null) return;
+    _uiOverride = null;
+    applyVariant(currentVariant);
+  }
+
+  static void _applyTokens(BttThemeTokens t) {
     bgObsidian = t.bgObsidian;
     bgElevated = t.bgElevated;
     bgCard = t.bgCard;
@@ -123,6 +141,18 @@ class BttColors {
     textMuted = t.textMuted;
     danger = t.danger;
     warning = t.warning;
+  }
+
+  /// Swaps the whole palette to [variant] (or to the imported UI
+  /// redesign when one is installed). Idempotent and cheap; call it
+  /// before the first build and on every theme change, then rebuild the
+  /// app (the MaterialApp watches the theme provider).
+  static void applyVariant(BttThemeVariant variant) {
+    currentVariant = variant;
+    // Flow buttons resolve their colours from the active variant
+    // (bt_flow_tokens.dart), so they re-skin with everything else.
+    BtFlowPalette.currentVariant = variant;
+    _applyTokens(_uiOverride ?? tokensFor(variant));
   }
 
   /// Card depth: black 40%, blur 24, offset (0, 8). Apply to featured /
@@ -168,12 +198,46 @@ class BttTheme {
     BttThemeVariant variant = BttThemeVariant.signature,
     String? customFontFamily,
   }) {
+    final scope = FontScope.current;
+    if (customFontFamily == null || scope == FontScope.whole) {
+      return _buildScoped(
+          variant: variant, customFontFamily: customFontFamily);
+    }
+    final theme = _buildScoped(variant: variant);
+    final t = theme.textTheme;
+    TextStyle? f(TextStyle? style) =>
+        style?.copyWith(fontFamily: customFontFamily);
+    return theme.copyWith(
+      textTheme: scope == FontScope.big
+          ? t.copyWith(
+              displayLarge: f(t.displayLarge),
+              displayMedium: f(t.displayMedium),
+              displaySmall: f(t.displaySmall),
+              headlineLarge: f(t.headlineLarge),
+              headlineMedium: f(t.headlineMedium),
+              headlineSmall: f(t.headlineSmall),
+              titleLarge: f(t.titleLarge),
+              titleMedium: f(t.titleMedium),
+            )
+          : t.copyWith(
+              titleSmall: f(t.titleSmall),
+              labelLarge: f(t.labelLarge),
+              labelMedium: f(t.labelMedium),
+              labelSmall: f(t.labelSmall),
+            ),
+    );
+  }
+
+  static ThemeData _buildScoped({
+    required BttThemeVariant variant,
+    String? customFontFamily,
+  }) {
     final base = ThemeData.dark().textTheme;
     return buildDarkThemeFromTextThemes(
       variant: variant,
       bodyTextTheme: base.apply(
-        fontFamily: customFontFamily ?? 'btsansfont',
-        fontFamilyFallback: const ['Roboto', 'sans-serif'],
+        fontFamily: customFontFamily ?? 'Inter',
+        fontFamilyFallback: const ['CupertinoSystemText', 'Roboto', 'sans-serif'],
       ),
       displayStyle: customFontFamily != null
           ? TextStyle(
@@ -182,24 +246,27 @@ class BttTheme {
               letterSpacing: -0.4,
             )
           : const TextStyle(
-              fontFamily: 'btsansfont',
-              fontFamilyFallback: ['Roboto', 'sans-serif'],
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.4,
+              // Big titles: Instrument Serif, regular only (no fake bold).
+              fontFamily: 'InstrumentSerif',
+              fontFamilyFallback: ['Georgia', 'serif'],
+              fontWeight: FontWeight.w400,
+              letterSpacing: -0.2,
             ),
+      // 4.2 (brief): Instrument Serif big titles. The italic style is
+      // kept as the display face itself (upright, weight 700) so callers
+      // that ask for headlineSmall get the same brand face, never a
+      // synthetic italic.
       displayItalicStyle: customFontFamily != null
           ? TextStyle(
               fontFamily: customFontFamily,
-              fontWeight: FontWeight.w600,
-              fontStyle: FontStyle.italic,
+              fontWeight: FontWeight.w700,
             )
           : const TextStyle(
-              fontFamily: 'btsansfont',
-              fontFamilyFallback: ['Roboto', 'sans-serif'],
-              fontWeight: FontWeight.w700,
-              fontStyle: FontStyle.italic,
+              fontFamily: 'InstrumentSerif',
+              fontFamilyFallback: ['Georgia', 'serif'],
+              fontWeight: FontWeight.w400,
             ),
-      monoTextTheme: base.apply(fontFamily: 'btsansfont'),
+      monoTextTheme: base.apply(fontFamily: 'Inter'),
       customFontFamily: customFontFamily,
     );
   }
@@ -217,7 +284,32 @@ class BttTheme {
     required TextTheme monoTextTheme,
     String? customFontFamily,
   }) {
-    final tokens = tokensFor(variant);
+    final tokens = BttColors._uiOverride ?? tokensFor(variant);
+    // BT Flow button system (Ahmed, 2026-12-25): two-layer blue
+    // primary, beige secondary, crimson accent only. The Material
+    // button themes below carry it to every screen that still uses
+    // stock buttons; the Flow widgets in bt_flow_controls.dart add
+    // the sweep/morph choreography and resolve day/dark from the
+    // system brightness themselves. This ThemeData is the dark-sea
+    // theme, so its stock buttons take the dark resolution.
+    final flow = BtFlowPalette.resolve(
+      brightness: Brightness.dark,
+      variant: variant,
+      tokenOverride: tokens,
+    );
+    const flowPillShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.only(
+        topLeft: Radius.circular(26),
+        topRight: Radius.circular(26),
+        bottomRight: Radius.circular(26),
+        bottomLeft: Radius.circular(14),
+      ),
+    );
+    const flowButtonText = TextStyle(
+      fontFamily: 'Inter',
+      fontSize: 14.5,
+      fontWeight: FontWeight.w700,
+    );
     final baseText = bodyTextTheme;
     final monoLabel = monoTextTheme.labelSmall?.copyWith(
       fontSize: 11.5,
@@ -240,18 +332,17 @@ class BttTheme {
       ),
       textTheme: baseText.copyWith(
         displayLarge: displayStyle.copyWith(
-            fontSize: 38, height: 1.05, color: tokens.textPrimary),
+            fontSize: 44, height: 1.05, color: tokens.textPrimary),
         displayMedium: displayStyle.copyWith(
-            fontSize: 30, height: 1.08, color: tokens.textPrimary),
+            fontSize: 36, height: 1.08, color: tokens.textPrimary),
         headlineMedium:
-            displayStyle.copyWith(fontSize: 24, color: tokens.textPrimary),
-        // The gold-italic serif (greeting name, salon asides). Callers
-        // set size/colour; the italic face itself is loaded here.
-        headlineSmall: (displayItalicStyle ??
-                displayStyle.copyWith(fontStyle: FontStyle.italic))
-            .copyWith(fontSize: 24, color: tokens.gold),
+            displayStyle.copyWith(fontSize: 28, color: tokens.textPrimary),
+        // The brand display face (4.2: no italics — brief). Callers set
+        // size/colour; the face itself is Instrument Serif.
+        headlineSmall: (displayItalicStyle ?? displayStyle)
+            .copyWith(fontSize: 28, color: tokens.gold),
         titleLarge:
-            displayStyle.copyWith(fontSize: 20, color: tokens.textPrimary),
+            displayStyle.copyWith(fontSize: 24, color: tokens.textPrimary),
         titleMedium: baseText.titleMedium?.copyWith(
           color: tokens.textPrimary,
           fontWeight: FontWeight.w600,
@@ -313,7 +404,7 @@ class BttTheme {
         // mini-player) paint BttColors.accentGradient themselves.
         activeTrackColor: tokens.accentPink,
         inactiveTrackColor: tokens.borderStrong,
-        thumbColor: Colors.white,
+        thumbColor: BtFlowColors.ivory,
         overlayColor: tokens.accentPink.withValues(alpha: 0.18),
         trackHeight: BttSpacing.s4,
       ),
@@ -328,13 +419,122 @@ class BttTheme {
       // density, so a theme changes the format of lists, not just color.
       chipTheme: ChipThemeData(
         backgroundColor: tokens.bgCard,
-        selectedColor: tokens.gold.withValues(alpha: 0.22),
+        // Flow selected chip: the beige pole with deep-blue ink.
+        selectedColor: flow.beige,
         disabledColor: tokens.bgCard,
+        checkmarkColor: flow.blueDeep,
         labelStyle: TextStyle(color: tokens.textSecondary, fontSize: 12.5),
-        secondaryLabelStyle: TextStyle(color: tokens.gold, fontSize: 12.5),
+        secondaryLabelStyle: TextStyle(
+            color: flow.blueDeep, fontSize: 12.5, fontWeight: FontWeight.w700),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(tokens.cardRadius * 0.75),
           side: BorderSide(color: tokens.borderSubtle),
+        ),
+      ),
+      // Stock buttons in the Flow system: filled = two-layer blue
+      // (base at rest, current as the press overlay), outlined/text
+      // = the beige pair. Crimson stays out of stock buttons — it is
+      // plus / selected / Add / destructive emphasis only.
+      filledButtonTheme: FilledButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.disabled)
+                ? flow.blueBase.withValues(alpha: 0.45)
+                : flow.blueBase,
+          ),
+          foregroundColor: const WidgetStatePropertyAll(BtFlowColors.ivory),
+          overlayColor: WidgetStatePropertyAll(
+              flow.blueCurrentBright.withValues(alpha: 0.45)),
+          textStyle: const WidgetStatePropertyAll(flowButtonText),
+          minimumSize: const WidgetStatePropertyAll(Size(64, 48)),
+          padding: const WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 20, vertical: 12)),
+          shape: const WidgetStatePropertyAll(flowPillShape),
+          elevation: const WidgetStatePropertyAll(0),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: ButtonStyle(
+          foregroundColor: WidgetStatePropertyAll(flow.beige),
+          overlayColor:
+              WidgetStatePropertyAll(flow.beige.withValues(alpha: 0.14)),
+          side: WidgetStatePropertyAll(
+              BorderSide(color: flow.beige.withValues(alpha: 0.55))),
+          textStyle: const WidgetStatePropertyAll(flowButtonText),
+          minimumSize: const WidgetStatePropertyAll(Size(64, 48)),
+          padding: const WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 20, vertical: 12)),
+          shape: const WidgetStatePropertyAll(flowPillShape),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: ButtonStyle(
+          foregroundColor: WidgetStatePropertyAll(flow.beige),
+          overlayColor:
+              WidgetStatePropertyAll(flow.beige.withValues(alpha: 0.12)),
+          textStyle: const WidgetStatePropertyAll(flowButtonText),
+          minimumSize: const WidgetStatePropertyAll(Size(64, 48)),
+          shape: const WidgetStatePropertyAll(flowPillShape),
+        ),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: ButtonStyle(
+          foregroundColor: const WidgetStatePropertyAll(BtFlowColors.ivory),
+          overlayColor: WidgetStatePropertyAll(
+              flow.blueCurrent.withValues(alpha: 0.35)),
+          minimumSize: const WidgetStatePropertyAll(Size(44, 44)),
+        ),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: const WidgetStatePropertyAll(BtFlowColors.ivory),
+        trackColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? flow.toggleOnTrack
+              : flow.toggleOffTrack,
+        ),
+        trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? flow.selectedSurface
+                : Colors.transparent,
+          ),
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? flow.selectedInk
+                : flow.segmentInk,
+          ),
+          overlayColor: WidgetStatePropertyAll(
+              flow.blueCurrent.withValues(alpha: 0.25)),
+          side: WidgetStatePropertyAll(
+              BorderSide(color: flow.fieldBorder)),
+          textStyle: const WidgetStatePropertyAll(TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+          )),
+          shape: const WidgetStatePropertyAll(flowPillShape),
+          minimumSize: const WidgetStatePropertyAll(Size(64, 44)),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: flow.canvas,
+        elevation: 8,
+        textStyle: const TextStyle(
+          fontFamily: 'Inter',
+          fontSize: 14,
+          color: BtFlowColors.ivory,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: const BorderRadius.only(
+            topLeft: Radius.circular(22),
+            topRight: Radius.circular(22),
+            bottomRight: Radius.circular(22),
+            bottomLeft: Radius.circular(12),
+          ),
+          side: BorderSide(color: flow.border),
         ),
       ),
       listTileTheme: ListTileThemeData(

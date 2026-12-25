@@ -300,18 +300,18 @@ class FoldingNavBar extends StatelessWidget {
                           end: Alignment.bottomRight,
                           colors: [
                             Color.lerp(
-                              const Color(0x2E1282AF),
-                              const Color(0x1CFAF9F5),
+                              const Color(0xE6571030),
+                              const Color(0xF0261226),
                               t,
                             )!,
                             Color.lerp(
-                              const Color(0x571282AF),
-                              const Color(0x09FAF9F5),
+                              const Color(0xE63A0C32),
+                              const Color(0xF01A0C1E),
                               t,
                             )!,
                             Color.lerp(
                               const Color(0x8C0A0A09),
-                              const Color(0x140A0A09),
+                              const Color(0xF5100914),
                               t,
                             )!,
                           ],
@@ -332,7 +332,7 @@ class FoldingNavBar extends StatelessWidget {
                             offset: Offset(0, 18),
                           ),
                           BoxShadow(
-                            color: const Color(0xFF1282AF)
+                            color: const Color(0xFFD51240)
                                 .withValues(alpha: 0.28 * (1 - t)),
                             blurRadius: 44,
                             offset: const Offset(0, 10),
@@ -413,9 +413,9 @@ class FoldingNavBar extends StatelessWidget {
                             painter: _PlaybackArcPainter(
                               progress: playbackProgress!,
                               colors: const [
-                                Color(0xFF1282AF),
-                                Color(0xFF7FD0EE),
-                                Color(0xFFE0704F),
+                                Color(0xFF9B2D86),
+                                Color(0xFFFF9BB0),
+                                Color(0xFFD51240),
                               ],
                             ),
                           ),
@@ -481,7 +481,7 @@ class FoldingNavBar extends StatelessWidget {
                     center: Alignment(-0.36, -0.44),
                     radius: 1.05,
                     colors: [
-                      Color(0xFFE0704F),
+                      Color(0xFFD51240),
                       Color(0xFFC04D36),
                       Color(0xFF8F3524),
                     ],
@@ -617,7 +617,7 @@ class _BarWavesPainter extends CustomPainter {
 
     canvas.drawPath(
       wave(size.height * 0.58, 9),
-      Paint()..color = const Color(0xFF006491).withValues(alpha: 0.34),
+      Paint()..color = const Color(0xFF6D2797).withValues(alpha: 0.34),
     );
     canvas.drawPath(
       wave(size.height * 0.78, 7),

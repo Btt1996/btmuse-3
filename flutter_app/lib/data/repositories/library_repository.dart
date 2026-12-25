@@ -79,7 +79,8 @@ class DuplicateGroup {
   /// but taking total-minus-largest stays correct if sizes ever differ.)
   int get reclaimableBytes {
     if (tracks.length < 2) return 0;
-    final largest = tracks.map((t) => t.fileSizeBytes).reduce((a, b) => a > b ? a : b);
+    final largest =
+        tracks.map((t) => t.fileSizeBytes).reduce((a, b) => a > b ? a : b);
     return totalBytes - largest;
   }
 
@@ -111,7 +112,8 @@ List<DuplicateGroup> groupTracksBySha256(List<Track> tracks) {
   }
   final groups = byHash.entries
       .where((e) => e.value.length > 1)
-      .map((e) => DuplicateGroup(sha256: e.key, tracks: List.unmodifiable(e.value)))
+      .map((e) =>
+          DuplicateGroup(sha256: e.key, tracks: List.unmodifiable(e.value)))
       .toList();
   groups.sort((a, b) => b.reclaimableBytes.compareTo(a.reclaimableBytes));
   return groups;
@@ -161,7 +163,8 @@ class LibraryRepository {
 
   LibraryRepository(this._db);
 
-  Future<List<Track>> getAllTracks({String? query, bool favoritesOnly = false}) async {
+  Future<List<Track>> getAllTracks(
+      {String? query, bool favoritesOnly = false}) async {
     final db = await _db.database;
     final whereClauses = <String>[];
     final args = <Object?>[];
@@ -171,7 +174,8 @@ class LibraryRepository {
     }
     if (query != null && query.trim().isNotEmpty) {
       final q = '%${query.trim().toLowerCase()}%';
-      whereClauses.add('(LOWER(title) LIKE ? OR LOWER(artist) LIKE ? OR LOWER(album) LIKE ?)');
+      whereClauses.add(
+          '(LOWER(title) LIKE ? OR LOWER(artist) LIKE ? OR LOWER(album) LIKE ?)');
       args.addAll([q, q, q]);
     }
 
@@ -276,7 +280,8 @@ class LibraryRepository {
     final trackId = _uuid.v4();
     final audioDir = await _db.audioDirectory;
     final artworkDir = await _db.artworkDirectory;
-    final destFile = File(p.join(audioDir.path, '$trackId.${validation.extension}'));
+    final destFile =
+        File(p.join(audioDir.path, '$trackId.${validation.extension}'));
 
     await sourceFile.copy(destFile.path);
     if (deleteSourceAfterCopy && await sourceFile.exists()) {
@@ -290,20 +295,23 @@ class LibraryRepository {
       artworkDestPath: artworkDestPath,
     );
 
-    final effectiveTitle =
-        (nativeMeta?.title != null && nativeMeta!.title!.isNotEmpty && sourceProvider == 'local_file')
-            ? nativeMeta.title!
-            : rawTitle;
-    final effectiveArtist =
-        (rawArtist == null || rawArtist.trim().isEmpty || rawArtist == 'Unknown Artist')
-            ? (nativeMeta?.artist ?? rawArtist)
-            : rawArtist;
+    final effectiveTitle = (nativeMeta?.title != null &&
+            nativeMeta!.title!.isNotEmpty &&
+            sourceProvider == 'local_file')
+        ? nativeMeta.title!
+        : rawTitle;
+    final effectiveArtist = (rawArtist == null ||
+            rawArtist.trim().isEmpty ||
+            rawArtist == 'Unknown Artist')
+        ? (nativeMeta?.artist ?? rawArtist)
+        : rawArtist;
     final effectiveAlbum =
         (rawAlbum == null || rawAlbum.trim().isEmpty || rawAlbum == 'Single')
             ? (nativeMeta?.album ?? rawAlbum)
             : rawAlbum;
-    final effectiveDuration =
-        durationSeconds > 0 ? durationSeconds : (nativeMeta?.durationSeconds ?? 0);
+    final effectiveDuration = durationSeconds > 0
+        ? durationSeconds
+        : (nativeMeta?.durationSeconds ?? 0);
 
     final normalized = MetadataNormalizer.normalize(
       rawTitle: effectiveTitle,
@@ -432,7 +440,8 @@ class LibraryRepository {
       final file = File(track.localFilePath);
       if (!await file.exists()) return false;
 
-      var pcm = await IosAudioBridge.extractMonoPcm(filePath: file.path, maxSeconds: 180);
+      var pcm = await IosAudioBridge.extractMonoPcm(
+          filePath: file.path, maxSeconds: 180);
       if (pcm.isEmpty && track.format.toUpperCase() == 'WAV') {
         // Native extraction is the only resampling path. The pure-Dart
         // WAV decoder assumes 11,025 Hz samples, so a 44,100 Hz WAV
@@ -455,13 +464,16 @@ class LibraryRepository {
       final selectedLandmarks = landmarks.length <= 2500
           ? landmarks
           : [
-              for (var i = 0; i < landmarks.length; i += (landmarks.length / 2500).ceil())
+              for (var i = 0;
+                  i < landmarks.length;
+                  i += (landmarks.length / 2500).ceil())
                 landmarks[i],
             ];
 
       final db = await _db.database;
       await db.transaction((txn) async {
-        await txn.delete('track_fingerprints', where: 'track_id = ?', whereArgs: [track.id]);
+        await txn.delete('track_fingerprints',
+            where: 'track_id = ?', whereArgs: [track.id]);
         for (final lm in selectedLandmarks) {
           await txn.insert(
             'track_fingerprints',
@@ -491,7 +503,8 @@ class LibraryRepository {
     }
   }
 
-  Future<Map<String, List<LandmarkHash>>> loadFingerprintIndexForHashes(Set<int> hashes) async {
+  Future<Map<String, List<LandmarkHash>>> loadFingerprintIndexForHashes(
+      Set<int> hashes) async {
     if (hashes.isEmpty) return const {};
     final db = await _db.database;
     final sampleList = hashes.take(400).toList();
@@ -516,7 +529,8 @@ class LibraryRepository {
 
   Future<int> getIndexedFingerprintTrackCount() async {
     final db = await _db.database;
-    final res = await db.rawQuery('SELECT COUNT(DISTINCT track_id) AS cnt FROM track_fingerprints');
+    final res = await db.rawQuery(
+        'SELECT COUNT(DISTINCT track_id) AS cnt FROM track_fingerprints');
     return (res.first['cnt'] as int?) ?? 0;
   }
 
@@ -538,6 +552,9 @@ class LibraryRepository {
     required String sha256,
     required int fileSizeBytes,
     required String artworkPath,
+    String? title,
+    String? artist,
+    String? album,
   }) async {
     final db = await _db.database;
     await db.transaction((txn) async {
@@ -547,6 +564,45 @@ class LibraryRepository {
           'sha256': sha256,
           'file_size_bytes': fileSizeBytes,
           'artwork_path': artworkPath,
+          if (title != null && title.trim().isNotEmpty) 'title': title.trim(),
+          if (artist != null && artist.trim().isNotEmpty)
+            'artist': artist.trim(),
+          if (album != null && album.trim().isNotEmpty) 'album': album.trim(),
+        },
+        where: 'id = ?',
+        whereArgs: [trackId],
+      );
+    });
+  }
+
+  /// After Scan/manual metadata save: title/artist/album/genre plus
+  /// the (possibly rewritten) file hash/size and artwork cache land
+  /// in one transaction. [genre] null clears it; [artworkPath] null
+  /// keeps the existing artwork. Because this updates the DB row the
+  /// .btmu backup reads (songs + track metadata), saved data is in
+  /// the backup manifest too, not only in the file tags.
+  Future<void> updateTrackAfterMetadataSave({
+    required String trackId,
+    required String title,
+    required String artist,
+    required String album,
+    required String? genre,
+    required String sha256,
+    required int fileSizeBytes,
+    String? artworkPath,
+  }) async {
+    final db = await _db.database;
+    await db.transaction((txn) async {
+      await txn.update(
+        'tracks',
+        {
+          'title': title,
+          'artist': artist,
+          'album': album,
+          'genre': genre,
+          'sha256': sha256,
+          'file_size_bytes': fileSizeBytes,
+          if (artworkPath != null) 'artwork_path': artworkPath,
         },
         where: 'id = ?',
         whereArgs: [trackId],
@@ -642,9 +698,13 @@ class LibraryRepository {
     required String keepTrackId,
   }) async {
     if (!group.tracks.any((t) => t.id == keepTrackId)) {
-      throw const ValidationFailure('Keeper track is not a member of this duplicate group.');
+      throw const ValidationFailure(
+          'Keeper track is not a member of this duplicate group.');
     }
-    final losers = group.tracks.where((t) => t.id != keepTrackId).map((t) => t.id).toList();
+    final losers = group.tracks
+        .where((t) => t.id != keepTrackId)
+        .map((t) => t.id)
+        .toList();
     return deleteTracksByIds(losers);
   }
 
@@ -667,7 +727,8 @@ class LibraryRepository {
       bytes += t.fileSizeBytes;
       bytesBySource[t.sourceProvider] =
           (bytesBySource[t.sourceProvider] ?? 0) + t.fileSizeBytes;
-      countBySource[t.sourceProvider] = (countBySource[t.sourceProvider] ?? 0) + 1;
+      countBySource[t.sourceProvider] =
+          (countBySource[t.sourceProvider] ?? 0) + 1;
       if (!await File(t.localFilePath).exists()) missingFiles++;
     }
     final groups = groupTracksBySha256(tracks);

@@ -37,7 +37,7 @@ enum BttThemeVariant {
 
   String get description => switch (this) {
         BttThemeVariant.signature =>
-          'Official BT identity: living pale sea in deep dark, btsansfont, Sharbon.',
+          'Official BT identity: living pale sea in deep dark, Instrument Serif/Inter, Sharbon.',
         BttThemeVariant.mono =>
           'Black & white. No hue, squarer cards, tighter lists — minimal and flat.',
         BttThemeVariant.aurora =>
@@ -86,6 +86,23 @@ class BttThemeTokens {
   final Color danger;
   final Color warning;
 
+  /// BT Flow button colours (Ahmed, 2026-12-25): the two layers of
+  /// blue (deep -> base, current -> bright sweep), the beige
+  /// secondary, and the crimson accent. Defaults are the official
+  /// V2 identity, so Signature and Aurora carry it unchanged and an
+  /// imported redesign that knows nothing of Flow still gets the
+  /// identity buttons; Mono overrides them with neutral charcoal /
+  /// ivory layers, because Mono carries no hue. Resolution into
+  /// day/dark button surfaces lives in bt_flow_tokens.dart.
+  final Color flowBlueDeep;
+  final Color flowBlueBase;
+  final Color flowBlueCurrent;
+  final Color flowBlueCurrentBright;
+  final Color flowBeige;
+  final Color flowBeigeDeep;
+  final Color flowCrimson;
+  final Color flowCrimsonBright;
+
   /// Corner radius for cards, inputs and sheets in this variant.
   final double cardRadius;
 
@@ -117,6 +134,14 @@ class BttThemeTokens {
     required this.textMuted,
     required this.danger,
     required this.warning,
+    this.flowBlueDeep = const Color(0xFF022644),
+    this.flowBlueBase = const Color(0xFF043860),
+    this.flowBlueCurrent = const Color(0xFF084A78),
+    this.flowBlueCurrentBright = const Color(0xFF0E5478),
+    this.flowBeige = const Color(0xFFE5E1D6),
+    this.flowBeigeDeep = const Color(0xFFD6CDB6),
+    this.flowCrimson = const Color(0xFF6D172A),
+    this.flowCrimsonBright = const Color(0xFF8B192E),
     required this.cardRadius,
     required this.listDensity,
   });
@@ -197,6 +222,16 @@ const BttThemeTokens monoTokens = BttThemeTokens(
   textMuted: Color(0xFF737373),
   danger: Color(0xFFEF4444),
   warning: Color(0xFFF59E0B),
+  // Flow buttons in Mono: two neutral layers, ivory secondary, and a
+  // charcoal accent — the same choreography, no hue.
+  flowBlueDeep: Color(0xFF141413),
+  flowBlueBase: Color(0xFF262626),
+  flowBlueCurrent: Color(0xFF404040),
+  flowBlueCurrentBright: Color(0xFF595959),
+  flowBeige: Color(0xFFE5E5E5),
+  flowBeigeDeep: Color(0xFFD4D4D4),
+  flowCrimson: Color(0xFF262626),
+  flowCrimsonBright: Color(0xFF404040),
   cardRadius: 10,
   listDensity: VisualDensity.compact,
 );

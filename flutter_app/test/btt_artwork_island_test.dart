@@ -30,10 +30,10 @@ void main() {
   });
 
   group('the pour (55 dominant / 25 fixed pale / 18 accent / 2 red)', () {
-    test('fixed pale liquid and Nintendo Red are single tokens', () {
+    test('fixed pale liquid and crimson (#8B192E) are single tokens', () {
       expect(kBttFixedPaleLiquid, const Color(0xFFE5E1D6));
-      // Pending Ahmed's hex confirmation; one token to change.
-      expect(kBttNintendoRed, const Color(0xFFE60012));
+      // Crimson accent #8B192E; one token to change.
+      expect(kBttCrimsonCurrent, const Color(0xFF8B192E));
     });
 
     test('no dominant is bright paper; every island sits dark', () {

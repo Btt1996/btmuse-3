@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -552,9 +553,14 @@ class SafeFetcher {
           continue;
         }
         if (status != HttpStatus.ok) {
-          await _discard(response);
+          // Item 40: keep the server's real error text (bounded)
+          // instead of discarding the body — "HTTP 502" alone tells
+          // the user nothing. Snippet is capped and sanitised in
+          // _errorSnippet; the UI shows it beside Retry.
+          final snippet = await _errorSnippet(response);
           throw SafeUrlException(
-            '${current.host} answered HTTP $status.',
+            '${current.host} answered HTTP $status.'
+            '${snippet.isEmpty ? '' : ' Server said: $snippet'}',
           );
         }
         final declared = response.contentLength;
@@ -636,6 +642,58 @@ class SafeFetcher {
       status == HttpStatus.seeOther ||
       status == HttpStatus.temporaryRedirect ||
       status == HttpStatus.permanentRedirect;
+
+  /// Reads at most 4 KiB of an error body and reduces it to a short,
+  /// display-safe server message: JSON `error`/`message`/`detail`
+  /// string when present, else tag-stripped text, whitespace
+  /// collapsed, control characters removed, capped at 240 chars.
+  /// Never throws — an unreadable body yields ''.
+  Future<String> _errorSnippet(HttpClientResponse response) async {
+    final bytes = <int>[];
+    try {
+      await for (final chunk in response.timeout(
+        const Duration(seconds: 5),
+      )) {
+        bytes.addAll(chunk);
+        if (bytes.length >= 4096) break;
+      }
+    } catch (_) {
+      // Timeout / reset mid-body: use whatever arrived.
+    }
+    if (bytes.isEmpty) return '';
+    final text = utf8.decode(
+      bytes.length > 4096 ? bytes.sublist(0, 4096) : bytes,
+      allowMalformed: true,
+    );
+    var message = '';
+    try {
+      final decoded = jsonDecode(text);
+      if (decoded is Map) {
+        for (final key in const ['error', 'message', 'detail']) {
+          final v = decoded[key];
+          if (v is String && v.trim().isNotEmpty) {
+            message = v;
+            break;
+          }
+          if (v is Map && v['message'] is String) {
+            message = v['message'] as String;
+            break;
+          }
+        }
+      }
+    } catch (_) {
+      // Not JSON — fall through to plain text.
+    }
+    if (message.isEmpty) {
+      message = text.replaceAll(RegExp(r'<[^>]*>'), ' ');
+    }
+    message = message
+        .replaceAll(RegExp(r'[\x00-\x1F\x7F]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (message.length > 240) message = '${message.substring(0, 240)}…';
+    return message;
+  }
 
   Future<void> _discard(HttpClientResponse response) async {
     try {

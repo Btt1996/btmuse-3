@@ -7,6 +7,10 @@
 // the brand header. Every colour is a [BttColors] token, so Mono answers
 // in silver and Aurora in amber without these widgets knowing.
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:btmu/data/models/track.dart';
+import 'package:btmu/app/widgets/cover_wash.dart';
+import 'package:btmu/app/providers/app_providers.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
 import 'package:btmu/app/widgets/btt_logo_mark.dart';
 
@@ -56,11 +60,29 @@ RadialGradient btDiscGradient() => RadialGradient(
 /// breath of gold light from the top, and one static grain overlay.
 /// Fixed behind the scrollable; the grain sits in its own
 /// [RepaintBoundary] and never repaints.
-class SeaBackground extends StatelessWidget {
+class SeaBackground extends ConsumerWidget {
   final Widget child;
   const SeaBackground({super.key, required this.child});
+
+  // The living sea is in the shell; this adds the cover's colour over it.
   @override
-  Widget build(BuildContext context) => child; // living sea is in shell
+  Widget build(BuildContext context, WidgetRef ref) {
+    final handler = ref.watch(audioHandlerProvider);
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        Positioned.fill(
+          child: StreamBuilder<Track?>(
+            stream: handler.currentTrackStream,
+            initialData: handler.currentTrack,
+            builder: (_, snap) =>
+                RepaintBoundary(child: CoverWash(track: snap.data)),
+          ),
+        ),
+        child,
+      ],
+    );
+  }
 }
 
 /// One fine deterministic grain. A seeded LCG lays the same specks every
@@ -106,7 +128,7 @@ class BtEyebrow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Text(
-      text.toUpperCase(),
+      text,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: Theme.of(context).textTheme.bodyMedium?.copyWith(

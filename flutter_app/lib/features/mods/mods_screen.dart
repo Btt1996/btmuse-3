@@ -15,7 +15,8 @@ final modStoreProvider = FutureProvider<ModStore>((ref) => ModStore.open());
 
 /// Settings → Import settings (Phase 6): GitHub repo or zip with
 /// major modifications. Preview permissions before install, manage
-/// mods, safe mode. Layer A declarative + Layer B sandboxed scripts.
+/// mods, safe mode. Declarative (Layer A) modules only in 4.2 — the
+/// scripted JS layer was removed.
 class ModsScreen extends ConsumerStatefulWidget {
   const ModsScreen({super.key, this.storeOverride});
   final ModStore? storeOverride;
@@ -114,10 +115,11 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         padding: const EdgeInsets.fromLTRB(22, 4, 22, 140),
         children: [
           const Text(
-            'Major modifications, like a custom update: themes, new '
-            'import features, new screens. Paste a GitHub repo or pick '
-            'a zip. You see exactly what it changes and what it can '
-            'access before anything installs.',
+            'Major modifications, like a custom update: a full UI redesign '
+            '(palette, shape and density), new sea colours, new import '
+            'addons, new screens. Paste a GitHub repo or pick a zip. You '
+            'see exactly what it changes and what it can access before '
+            'anything installs.',
             style: TextStyle(color: Color(0xA8FAF9F5), height: 1.45),
           ),
           const SizedBox(height: 18),
@@ -218,9 +220,11 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           const SizedBox(height: 26),
           const Text(
             'Honest boundary: mods run inside Btmus through its '
-            'extension API (sandboxed scripts, declared hosts only, '
-            'no tokens or arbitrary files). A full Btmus fork is a '
-            'new app and needs its own IPA/APK install.',
+            'extension API (declarative modules only, declared hosts only, '
+            'no tokens or arbitrary files). Scripted mods are not '
+            'supported in Btmus 4.2 — the JavaScript engine was removed. '
+            'A full Btmus fork is a new app and needs its own IPA/APK '
+            'install.',
             style: TextStyle(color: Color(0x80FAF9F5), fontSize: 12.5, height: 1.45),
           ),
         ],
@@ -258,7 +262,6 @@ class _PreviewCard extends StatelessWidget {
         const SizedBox(height: 12),
         Text('Changes: ${[
           for (final mod in m.modules) mod.type,
-          if (m.scripts.isNotEmpty) 'scripted features',
         ].join(', ')}'),
         const SizedBox(height: 6),
         Text('Permissions: ${m.permissions.isEmpty ? 'none' : m.permissions.join(', ')}'),

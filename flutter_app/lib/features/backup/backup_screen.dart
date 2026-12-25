@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -17,6 +18,7 @@ import 'package:btmu/app/theme/btt_theme_variant.dart';
 import 'package:btmu/app/widgets/bt_sea_widgets.dart';
 import 'package:btmu/features/backup/backup_service.dart';
 import 'package:btmu/features/backup/btmu_archive_service.dart';
+import 'package:btmu/features/backup/btmu_encryption.dart';
 
 /// Backup & Restore — Btmus 4.0 Phase 2 (architecture §8).
 ///
@@ -154,6 +156,11 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
   BtmuArchivePreview? _archivePreview;
   File? _pendingArchive;
+
+  /// Decrypted temp copy of an encrypted backup being restored.
+  /// Deleted on discard, on restore completion, and on a new pick —
+  /// plaintext never lingers.
+  File? _decryptedTemp;
   BtmuArchiveRestoreReport? _archiveReport;
 
   BackupPreview? _legacyPreview;
@@ -269,7 +276,190 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
   // ─── Export ────────────────────────────────────────────────────
 
-  Future<void> _export() async {
+  /// Export choice (item 20): plain .btmu, or encrypted with a
+  /// 4-digit (or longer) code and an optional recovery code.
+  /// Platform passkey unlock is not available in this build and is
+  /// labelled as such — never faked.
+  Future<void> _chooseExport() async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: BttColors.bgCard,
+        title: const Text('Save backup'),
+        content: const Text(
+          'One .btmu file with all your songs. Encrypt it with a '
+          'code so only you can open it, or save it plain.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop('plain'),
+            child: const Text('Plain'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop('encrypted'),
+            child: const Text('Encrypted with code'),
+          ),
+        ],
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (choice == 'plain') {
+      await _export();
+      return;
+    }
+    final setup = await _askEncryptionSetup();
+    if (setup == null || !mounted) return;
+    await _export(code: setup.code, recoverySecret: setup.recoverySecret);
+  }
+
+  Future<({String code, String? recoverySecret})?> _askEncryptionSetup() {
+    final codeController = TextEditingController();
+    final confirmController = TextEditingController();
+    var wantRecovery = false;
+    String? problem;
+    return showDialog<({String code, String? recoverySecret})>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          backgroundColor: BttColors.bgCard,
+          title: const Text('Encrypt backup'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Choose a code of at least 4 digits. You will need '
+                  'it to restore. A 4-digit code stops casual access; '
+                  'a longer code is stronger.',
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  key: const Key('backup-encrypt-code'),
+                  controller: codeController,
+                  obscureText: true,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Code (4+ digits)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('backup-encrypt-code-confirm'),
+                  controller: confirmController,
+                  obscureText: true,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Repeat code',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: wantRecovery,
+                  onChanged: (v) =>
+                      setDialogState(() => wantRecovery = v ?? false),
+                  title: const Text('Also create a recovery code'),
+                  subtitle: const Text(
+                    'Save it in your password manager / passkey notes. '
+                    'Platform passkey unlock is not available in this '
+                    'build, so the recovery code is the second unlock.',
+                  ),
+                ),
+                if (problem != null)
+                  Text(problem!,
+                      style: TextStyle(color: BttColors.danger)),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final code = codeController.text.trim();
+                if (!RegExp(r'^\d{4,}$').hasMatch(code)) {
+                  setDialogState(
+                      () => problem = 'Code must be at least 4 digits.');
+                  return;
+                }
+                if (code != confirmController.text.trim()) {
+                  setDialogState(() => problem = 'Codes do not match.');
+                  return;
+                }
+                String? recoverySecret;
+                if (wantRecovery) {
+                  recoverySecret = BtmuEncryption.generateRecoverySecret();
+                  final saved = await showDialog<bool>(
+                    context: dialogContext,
+                    barrierDismissible: false,
+                    builder: (recoveryContext) => AlertDialog(
+                      backgroundColor: BttColors.bgCard,
+                      title: const Text('Save your recovery code'),
+                      content: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Shown once. Save it in your password '
+                            'manager / passkey notes — Btmus does not '
+                            'store it, and it cannot be shown again.',
+                          ),
+                          const SizedBox(height: 14),
+                          SelectableText(
+                            recoverySecret!,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.2,
+                            ),
+                          ),
+                        ],
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Clipboard.setData(
+                              ClipboardData(text: recoverySecret!)),
+                          child: const Text('Copy'),
+                        ),
+                        FilledButton(
+                          onPressed: () =>
+                              Navigator.of(recoveryContext).pop(true),
+                          child: const Text('I saved it'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (saved != true) return;
+                }
+                if (dialogContext.mounted) {
+                  Navigator.of(dialogContext)
+                      .pop((code: code, recoverySecret: recoverySecret));
+                }
+              },
+              child: const Text('Encrypt & save'),
+            ),
+          ],
+        ),
+      ),
+    ).whenComplete(() {
+      // Delayed: the dialog's exit animation may still rebuild the
+      // fields after the future completes.
+      Future<void>.delayed(const Duration(milliseconds: 500), () {
+        codeController.dispose();
+        confirmController.dispose();
+      });
+    });
+  }
+
+  Future<void> _export({String? code, String? recoverySecret}) async {
     final token = BtmuCancelToken();
     setState(() {
       _phase = _Phase.exporting;
@@ -302,8 +492,48 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         }
         return;
       }
-      final sizeBytes = await archive.length();
+      var sizeBytes = await archive.length();
       final songCount = _estimate?.trackCount ?? 0;
+
+      // Item 20: encrypt the finished archive with the chosen code.
+      // BtmuEncryption works on bytes, so — like the save picker —
+      // this path is memory-capped; a larger library gets an honest
+      // refusal here and can still save plain (streaming encryption
+      // is the missing piece, never faked).
+      if (code != null) {
+        if (sizeBytes > _bytesSaveCapBytes) {
+          if (mounted) {
+            setState(() => _error =
+                'This backup is ${formatBackupBytes(sizeBytes)} — too '
+                'large to encrypt in memory in this build '
+                '(limit ${formatBackupBytes(_bytesSaveCapBytes)}). '
+                'Nothing was saved. Save it plain, or wait for '
+                'streaming encryption.');
+          }
+          return;
+        }
+        if (!mounted) return;
+        setState(() {
+          _phase = _Phase.saving;
+          _progress = null;
+          _progressLabel = 'Encrypting your backup…';
+        });
+        final encrypted = await BtmuEncryption.encrypt(
+          await archive.readAsBytes(),
+          code: code,
+          recoverySecret: recoverySecret,
+        );
+        final docs = await getApplicationDocumentsDirectory();
+        final encFile =
+            File(p.join(docs.path, '.btmu-export-enc-$fileName'));
+        await encFile.writeAsBytes(encrypted, flush: true);
+        // Plaintext archive never survives encryption.
+        try {
+          await archive.delete();
+        } catch (_) {}
+        temp = encFile;
+        sizeBytes = encrypted.length;
+      }
 
       if (!mounted) return;
       setState(() {
@@ -318,9 +548,13 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         case _SaveOutcome.saved:
           await _recordLastBackup(sizeBytes, songCount);
           if (mounted) {
-            setState(() => _status =
-                'Backup saved — one .btmu file, ${formatBackupBytes(sizeBytes)}, '
-                    'with all your songs inside.');
+            setState(() => _status = code == null
+                ? 'Backup saved — one .btmu file, '
+                    '${formatBackupBytes(sizeBytes)}, with all your '
+                    'songs inside.'
+                : 'Encrypted backup saved — one .btmu file, '
+                    '${formatBackupBytes(sizeBytes)}, locked with '
+                    'your code.');
           }
         case _SaveOutcome.cancelled:
           setState(() => _status = 'Save cancelled — nothing was saved.');
@@ -406,7 +640,91 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
   // ─── Restore ───────────────────────────────────────────────────
 
+  Future<void> _deleteDecryptedTemp() async {
+    final temp = _decryptedTemp;
+    _decryptedTemp = null;
+    if (temp == null) return;
+    try {
+      if (await temp.exists()) await temp.delete();
+    } catch (_) {}
+  }
+
+  /// Unlock prompt for an encrypted .btmu (item 20): the code, or
+  /// the recovery code saved at export time. Platform passkey
+  /// unlock is not available in this build — labelled, not faked.
+  Future<({String? code, String? recoverySecret})?> _askUnlock() {
+    final controller = TextEditingController();
+    var useRecovery = false;
+    return showDialog<({String? code, String? recoverySecret})>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          backgroundColor: BttColors.bgCard,
+          title: const Text('Encrypted backup'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(useRecovery
+                  ? 'Enter the recovery code you saved when this '
+                      'backup was made.'
+                  : 'Enter the code this backup was locked with.'),
+              const SizedBox(height: 14),
+              TextField(
+                key: const Key('backup-unlock-code'),
+                controller: controller,
+                obscureText: !useRecovery,
+                keyboardType: useRecovery
+                    ? TextInputType.text
+                    : TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: useRecovery ? 'Recovery code' : 'Code',
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 6),
+              TextButton(
+                onPressed: () =>
+                    setDialogState(() => useRecovery = !useRecovery),
+                child: Text(useRecovery
+                    ? 'Use my code instead'
+                    : 'Forgot the code? Use recovery code'),
+              ),
+              const Text(
+                'Platform passkey unlock is not available in this '
+                'build.',
+                style: TextStyle(fontSize: 12),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final value = controller.text.trim();
+                if (value.isEmpty) return;
+                Navigator.of(dialogContext).pop((
+                  code: useRecovery ? null : value,
+                  recoverySecret: useRecovery ? value : null,
+                ));
+              },
+              child: const Text('Unlock'),
+            ),
+          ],
+        ),
+      ),
+    ).whenComplete(() => Future<void>.delayed(
+          const Duration(milliseconds: 500),
+          controller.dispose,
+        ));
+  }
+
   Future<void> _pickBackupFile() async {
+    await _deleteDecryptedTemp();
+    if (!mounted) return;
     setState(() {
       _phase = _Phase.inspecting;
       _error = null;
@@ -436,7 +754,49 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           'Copy it to your files first, then pick it again.',
         );
       }
-      final file = File(path);
+      var file = File(path);
+      // Item 20: encrypted .btmu — unlock first, decrypt to a temp
+      // copy, then the normal archive preview/restore path runs.
+      final head = await file
+          .openRead(0, 8)
+          .fold<List<int>>(<int>[], (a, b) => a..addAll(b));
+      if (BtmuEncryption.isEncrypted(head)) {
+        if (await file.length() > _bytesSaveCapBytes) {
+          throw BackupError(
+            'This encrypted backup is '
+            '${formatBackupBytes(await file.length())} — too large '
+            'to decrypt in memory in this build '
+            '(limit ${formatBackupBytes(_bytesSaveCapBytes)}).',
+          );
+        }
+        if (!mounted) return;
+        setState(() => _phase = _Phase.idle);
+        final unlock = await _askUnlock();
+        if (unlock == null || !mounted) return;
+        setState(() {
+          _phase = _Phase.inspecting;
+          _progressLabel = 'Unlocking your backup…';
+        });
+        final Uint8List plain;
+        try {
+          plain = await BtmuEncryption.decrypt(
+            await file.readAsBytes(),
+            code: unlock.code,
+            recoverySecret: unlock.recoverySecret,
+          );
+        } catch (_) {
+          throw const BackupError(
+            'That code did not unlock this backup. Check the code '
+            '(or recovery code) and pick the file again.',
+          );
+        }
+        final docs = await getApplicationDocumentsDirectory();
+        final decrypted =
+            File(p.join(docs.path, '.btmu-restore-decrypted.btmu'));
+        await decrypted.writeAsBytes(plain, flush: true);
+        _decryptedTemp = decrypted;
+        file = decrypted;
+      }
       if (await BtmuArchiveService.isArchiveBackup(file)) {
         final preview = await (await _archiveService()).inspect(file);
         if (!mounted) return;
@@ -493,6 +853,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       ref.invalidate(playlistsProvider);
       ref.invalidate(storageStatsProvider);
       await _applyRestoredSettings(report.restoredSettings);
+      await _deleteDecryptedTemp();
       if (!mounted) return;
       setState(() {
         _archiveReport = report;
@@ -583,6 +944,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   }
 
   void _discardPreview() {
+    unawaited(_deleteDecryptedTemp());
     setState(() {
       _archivePreview = null;
       _pendingArchive = null;
@@ -643,7 +1005,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             subtitle: copy.backupSaveHint,
             pill: 'ONE FILE',
             enabled: !_busy,
-            onTap: _export,
+            onTap: _chooseExport,
           ),
           const SizedBox(height: 13),
           _ActionCard(
@@ -815,8 +1177,8 @@ class _IslandDisc extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dominant = terra ? const Color(0xFFC04D36) : const Color(0xFF006491);
-    final accent = terra ? const Color(0xFF006491) : const Color(0xFFC04D36);
+    final dominant = terra ? const Color(0xFFC04D36) : const Color(0xFF6D2797);
+    final accent = terra ? const Color(0xFF6D2797) : const Color(0xFFC04D36);
     const r = BorderRadius.only(
       topLeft: Radius.elliptical(size * 0.34, size * 0.44),
       topRight: Radius.elliptical(size * 0.66, size * 0.38),
@@ -837,7 +1199,7 @@ class _IslandDisc extends StatelessWidget {
             const Color(0xFFCFC8B8),
             const Color(0xFF8A8172),
             accent,
-            const Color(0xFFE60012),
+            const Color(0xFF8B192E),
           ],
           stops: const [0, 0.52, 0.68, 0.77, 0.95, 1.0],
         ),
@@ -863,10 +1225,10 @@ class _Pill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
       decoration: BoxDecoration(
-        color: const Color(0xFF1282AF).withValues(alpha: 0.28),
+        color: const Color(0xFF9B2D86).withValues(alpha: 0.28),
         borderRadius: BorderRadius.circular(999),
         border:
-            Border.all(color: const Color(0xFF7FD0EE).withValues(alpha: 0.45)),
+            Border.all(color: const Color(0xFFFF9BB0).withValues(alpha: 0.45)),
       ),
       child: Text(
         label,
@@ -1158,7 +1520,7 @@ class _ProgressCard extends StatelessWidget {
               value: fraction,
               minHeight: 8,
               backgroundColor: const Color(0x29FAF9F5),
-              valueColor: const AlwaysStoppedAnimation(Color(0xFF7FD0EE)),
+              valueColor: const AlwaysStoppedAnimation(Color(0xFFFF9BB0)),
             ),
           ),
           if (onCancel != null) ...[
@@ -1239,7 +1601,7 @@ class _ConfirmRow extends StatelessWidget {
           child: FilledButton(
             onPressed: onConfirm,
             style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFF1282AF),
+              backgroundColor: const Color(0xFF9B2D86),
               foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(vertical: 14),
               shape: RoundedRectangleBorder(
@@ -1288,7 +1650,7 @@ class _ArchivePreviewCard extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       decoration: _glass().copyWith(
         border:
-            Border.all(color: const Color(0xFF7FD0EE).withValues(alpha: 0.45)),
+            Border.all(color: const Color(0xFFFF9BB0).withValues(alpha: 0.45)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

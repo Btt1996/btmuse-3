@@ -127,6 +127,9 @@ class UpNextSheet extends ConsumerWidget {
                           builder: (context, trackSnap) {
                             final currentId = trackSnap.data?.id;
                             return ReorderableListView.builder(
+                              // Fixed extent (item 47): two-line ListTile
+                              // (72) + 3+3 row margin = 78 at textScale 1.
+                              itemExtent: 78,
                               padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
                               // No default handles: each row owns its drag
                               // handle (ReorderableDragStartListener) so a

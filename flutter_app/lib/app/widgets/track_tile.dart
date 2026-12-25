@@ -62,7 +62,7 @@ class TrackTile extends StatelessWidget {
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
                             fontSize: 15.5,
                             color: isCurrent
-                                ? const Color(0xFFE0704F)
+                                ? const Color(0xFFD51240)
                                 : BttColors.textPrimary,
                           ),
                     ),
@@ -94,7 +94,7 @@ class TrackTile extends StatelessWidget {
                 const SizedBox(width: 10),
                 const CustomPaint(
                   size: Size(18, 16),
-                  painter: _EqualiserMarkPainter(Color(0xFF57B6D9)),
+                  painter: _EqualiserMarkPainter(Color(0xFFB56CE0)),
                 ),
               ],
               if (onFavoriteToggle != null)
@@ -107,7 +107,7 @@ class TrackTile extends StatelessWidget {
                         ? Icons.favorite_rounded
                         : Icons.favorite_border_rounded,
                     color: track.isFavorite
-                        ? const Color(0xFFE0704F)
+                        ? const Color(0xFFD51240)
                         : BttColors.textMuted,
                     size: 19,
                   ),

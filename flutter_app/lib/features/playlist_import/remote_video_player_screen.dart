@@ -282,10 +282,10 @@ class _RemoteVideoPlayerScreenState
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       decoration: BoxDecoration(
-        color: const Color(0xFFE60012).withValues(alpha: 0.22),
+        color: const Color(0xFF8B192E).withValues(alpha: 0.22),
         borderRadius: BorderRadius.circular(999),
         border: Border.all(
-          color: const Color(0xFFE60012).withValues(alpha: 0.65),
+          color: const Color(0xFF8B192E).withValues(alpha: 0.65),
         ),
       ),
       child: const Row(
@@ -293,7 +293,7 @@ class _RemoteVideoPlayerScreenState
         children: [
           DecoratedBox(
             decoration: BoxDecoration(
-              color: Color(0xFFE60012),
+              color: Color(0xFF8B192E),
               shape: BoxShape.circle,
             ),
             child: SizedBox(width: 8, height: 8),
@@ -347,7 +347,7 @@ class _RemoteVideoPlayerScreenState
           center: Alignment(-0.35, -0.45),
           radius: 1.35,
           colors: [
-            Color(0xFF1282AF),
+            Color(0xFF9B2D86),
             Color(0xFF06384D),
             Color(0xFF0A0A09),
           ],
@@ -777,7 +777,7 @@ class _RemoteVideoPlayerScreenState
                 height: 4,
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    colors: [Color(0xFF1282AF), Color(0xFFC04D36)],
+                    colors: [Color(0xFF9B2D86), Color(0xFFC04D36)],
                   ),
                   borderRadius: BorderRadius.circular(2),
                 ),
@@ -847,7 +847,7 @@ enum _IslandKind { blue, terra, night }
 
 /// v2 liquid island disc: blob radius, white glyph, gloss, the
 /// 52/25/18/5 btbg55 pour (dominant / fixed neutral / accent /
-/// Nintendo Red rim).
+/// crimson (#8B192E) rim).
 class _IslandDisc extends StatelessWidget {
   final _IslandKind kind;
   final IconData icon;
@@ -861,8 +861,8 @@ class _IslandDisc extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (dominant, accent) = switch (kind) {
-      _IslandKind.blue => (const Color(0xFF006491), const Color(0xFFC04D36)),
-      _IslandKind.terra => (const Color(0xFFC04D36), const Color(0xFF006491)),
+      _IslandKind.blue => (const Color(0xFF6D2797), const Color(0xFFC04D36)),
+      _IslandKind.terra => (const Color(0xFFC04D36), const Color(0xFF6D2797)),
       _IslandKind.night => (const Color(0xFF06384D), const Color(0xFFC04D36)),
     };
     const neutralLight = Color(0xFFCFC8B8);
@@ -888,7 +888,7 @@ class _IslandDisc extends StatelessWidget {
             neutralLight,
             neutralDark,
             accent,
-            const Color(0xFFE60012),
+            const Color(0xFF8B192E),
           ],
           stops: const [0, 0.52, 0.68, 0.77, 0.95, 1.0],
         ),

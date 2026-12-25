@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:btmu/core/storage/secure_credentials_store.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:btmu/app/btt_page_route.dart';
 import 'package:btmu/app/platform_copy.dart';
@@ -132,18 +133,17 @@ class _TelegramScreenState extends ConsumerState<TelegramScreen> {
     }
 
     try {
-      final track = await ref
-          .read(telegramServiceProvider)
-          .downloadAndImportAudio(
-            botToken: token,
-            entry: entry,
-            cancelToken: cancelToken,
-            onProgress: (pct, _, __) {
-              if (mounted) {
-                setState(() => _progressByFileId[entry.fileId] = pct);
-              }
-            },
-          );
+      final track =
+          await ref.read(telegramServiceProvider).downloadAndImportAudio(
+                botToken: token,
+                entry: entry,
+                cancelToken: cancelToken,
+                onProgress: (pct, _, __) {
+                  if (mounted) {
+                    setState(() => _progressByFileId[entry.fileId] = pct);
+                  }
+                },
+              );
       ref.invalidate(libraryTracksProvider);
       ref.invalidate(storageStatsProvider);
       markImported();
@@ -195,7 +195,8 @@ class _TelegramScreenState extends ConsumerState<TelegramScreen> {
     if (targets.isEmpty) return;
     setState(() {
       _downloadingAll = true;
-      _status = 'Downloading all ${targets.length} file(s)...';
+      _status =
+          'Downloading all ${targets.length == 1 ? '1 file' : '${targets.length} files'}...';
     });
     final outcomes = <TelegramBatchOutcome>[];
     var cancelled = false;
@@ -271,6 +272,42 @@ class _TelegramScreenState extends ConsumerState<TelegramScreen> {
                     prefixIcon: Icon(Icons.key_rounded),
                   ),
                 ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final store = SecureCredentialsStore();
+                    final dates = await store.keyHistoryDates('telegram');
+                    if (!context.mounted) return;
+                    await showModalBottomSheet<void>(
+                      context: context,
+                      builder: (sheet) => ListView(
+                        shrinkWrap: true,
+                        children: [
+                          const ListTile(
+                              title: Text('Saved keys — choose by date'),
+                              subtitle: Text(
+                                  'Keys stay private in Keychain, never shown.')),
+                          if (dates.isEmpty)
+                            const ListTile(title: Text('No saved keys yet')),
+                          for (final d in dates)
+                            ListTile(
+                              leading: const Icon(Icons.key_rounded),
+                              title: Text(
+                                  '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')} '
+                                  '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}'),
+                              subtitle: const Text('•••••••• (private)'),
+                              onTap: () async {
+                                await store.selectKeyByDate('telegram', d);
+                                if (sheet.mounted) Navigator.pop(sheet);
+                              },
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.history_rounded),
+                  label: const Text('Key history'),
+                ),
                 const SizedBox(height: 12),
                 FilledButton.icon(
                   onPressed: _loading ? null : _verifyAndScan,
@@ -295,7 +332,9 @@ class _TelegramScreenState extends ConsumerState<TelegramScreen> {
                 const SizedBox(height: 10),
                 Text(
                   'Token verification checks bot identity via getMe only. Downloading requires accessible audio messages ≤ 20 MB per Telegram Bot API limits.',
-                  style: Theme.of(context).textTheme.bodyMedium
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodyMedium
                       ?.copyWith(fontSize: 12),
                 ),
               ],
@@ -325,7 +364,9 @@ class _TelegramScreenState extends ConsumerState<TelegramScreen> {
                       const SizedBox(height: 4),
                       Text(
                         'The bot only sees audio sent directly to it, or posted in channels where it is an admin. It cannot read arbitrary public channels. To import from your own channel, add the bot as an admin there — or forward the audio to the bot.',
-                        style: Theme.of(context).textTheme.bodyMedium
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodyMedium
                             ?.copyWith(fontSize: 12.5),
                       ),
                     ],
@@ -346,7 +387,9 @@ class _TelegramScreenState extends ConsumerState<TelegramScreen> {
             const SizedBox(height: 12),
             Text(
               _status!,
-              style: Theme.of(context).textTheme.labelSmall
+              style: Theme.of(context)
+                  .textTheme
+                  .labelSmall
                   ?.copyWith(color: BttColors.accentPink),
             ),
           ],
@@ -363,7 +406,7 @@ class _TelegramScreenState extends ConsumerState<TelegramScreen> {
               ),
               title: Text('@${_identity!.username}'),
               subtitle: Text(
-                '${_identity!.firstName} · ${_entries.length} audio file(s) found',
+                '${_identity!.firstName} · ${_entries.length == 1 ? '1 audio file' : '${_entries.length} audio files'} found',
               ),
             ),
           ],

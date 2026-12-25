@@ -65,7 +65,7 @@ jobs:
   build-ipa:
     needs: [cleanup-artifacts, analyze-test]
     name: Build iOS IPA (com.ahmed.btmu)
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 60
     defaults:
       run:

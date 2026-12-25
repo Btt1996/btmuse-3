@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:btmu/app/providers/app_providers.dart';
+import 'package:btmu/app/theme/bt_flow_tokens.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
 import 'package:btmu/app/widgets/btt_artwork.dart';
 import 'package:btmu/core/services/btt_audio_handler.dart';
@@ -34,7 +35,7 @@ Future<void> showUpNextSheet(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: BttColors.bgElevated,
+    backgroundColor: BtFlowColors.deepSea,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
     ),
@@ -242,12 +243,12 @@ class _QueueRow extends StatelessWidget {
       margin: const EdgeInsets.symmetric(vertical: 3),
       decoration: BoxDecoration(
         color: isCurrent
-            ? BttColors.accentPink.withValues(alpha: 0.12)
+            ? BtFlowColors.crimsonBright.withValues(alpha: 0.12)
             : BttColors.bgCard,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: isCurrent
-              ? BttColors.accentPink.withValues(alpha: 0.45)
+              ? BtFlowColors.crimsonBright.withValues(alpha: 0.45)
               : BttColors.borderSubtle,
         ),
       ),
@@ -266,7 +267,8 @@ class _QueueRow extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
-            color: isCurrent ? BttColors.accentPink : BttColors.textPrimary,
+            color:
+                isCurrent ? BtFlowColors.crimsonBright : BttColors.textPrimary,
           ),
         ),
         subtitle: Text(
@@ -276,7 +278,7 @@ class _QueueRow extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: isCurrent
-                ? BttColors.accentPink.withValues(alpha: 0.85)
+                ? BtFlowColors.crimsonBright.withValues(alpha: 0.85)
                 : BttColors.textSecondary,
           ),
         ),
@@ -286,7 +288,7 @@ class _QueueRow extends StatelessWidget {
             if (isCurrent)
               Icon(
                 Icons.graphic_eq_rounded,
-                color: BttColors.accentPink,
+                color: BtFlowColors.crimsonBright,
                 size: 18,
               ),
             IconButton(

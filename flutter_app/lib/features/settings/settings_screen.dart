@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:btmu/app/btt_page_route.dart';
+import 'package:btmu/app/perf/resource_mode.dart';
 import 'package:btmu/app/platform_copy.dart';
 import 'package:btmu/app/providers/app_providers.dart';
 import 'package:btmu/app/user_name.dart';
@@ -180,6 +181,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             key: _appearanceKey,
             child: const _ThemeSection(),
           ),
+          const SizedBox(height: 16),
+          // Item 16: light-on-resources mode.
+          const ScrollLinkedItem(child: _LightOnResourcesCard()),
           const SizedBox(height: 22),
           const _FontCard(),
           const SizedBox(height: 16),
@@ -214,7 +218,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             island: V2Island.night,
             icon: Icons.link_rounded,
             title: 'Btmus Connect',
-            subtitle: 'Pair any two devices — two iPhones, two Androids, or mixed',
+            subtitle:
+                'Pair any two devices — two iPhones, two Androids, or mixed',
             onTap: () => Navigator.of(context).push(
               BttPageRoute<void>(builder: (_) => const ConnectScreen()),
             ),
@@ -259,10 +264,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'Earphone button',
                         style: TextStyle(
-                          color: Color(0xFFFAF9F5),
+                          color: BttColors.textPrimary,
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
                         ),
@@ -270,8 +275,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       const SizedBox(height: 3),
                       Text(
                         PlatformCopy.current.earphoneControlsNote,
-                        style: const TextStyle(
-                          color: Color(0x9EFAF9F5),
+                        style: TextStyle(
+                          color: BttColors.textSecondary,
                           fontSize: 12.5,
                           height: 1.4,
                         ),
@@ -319,6 +324,66 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 }
 
+/// Ahmed item 16 (2026-12-25): "Light on resources" — freezes the
+/// oil/sea animation and other motion, pauses the RAM readout and
+/// shrinks cover decoding, saving battery and memory. Only the
+/// play/pause button keeps its animation. Enforcement lives in each
+/// animated surface reading [BtResourceMode.low]; this card is the
+/// one switch.
+class _LightOnResourcesCard extends StatelessWidget {
+  const _LightOnResourcesCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+      decoration: v2Glass(),
+      child: ValueListenableBuilder<bool>(
+        valueListenable: BtResourceMode.low,
+        builder: (context, low, _) => Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const V2IslandDisc(
+                kind: V2Island.ivory, icon: Icons.eco_rounded, size: 44),
+            const SizedBox(width: 15),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Light on resources',
+                    style: TextStyle(
+                      color: BttColors.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    'Freezes the oil and sea animation and calms other '
+                    'motion to save battery and memory. Only play/pause '
+                    'keeps moving. Music and everything else work as usual.',
+                    style: TextStyle(
+                      color: BttColors.textSecondary,
+                      fontSize: 12.5,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            BtFlowToggle(
+              value: low,
+              semanticLabel: 'Light on resources',
+              onChanged: (value) => BtResourceMode.setLow(value),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 /// Settings gate for player volume over 100% (Ahmed 2026-12-25).
 /// Off: the player volume line stops at 100%. On: it may cross
@@ -343,10 +408,10 @@ class _BoostOver100Card extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'Allow volume over 100%',
                   style: TextStyle(
-                    color: Color(0xFFFAF9F5),
+                    color: BttColors.textPrimary,
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
                   ),
@@ -356,8 +421,8 @@ class _BoostOver100Card extends ConsumerWidget {
                   on
                       ? 'Player volume can cross 100%, boost to 300%'
                       : 'Player volume stops at 100% until you enable boost',
-                  style: const TextStyle(
-                    color: Color(0x9EFAF9F5),
+                  style: TextStyle(
+                    color: BttColors.textSecondary,
                     fontSize: 12.5,
                     height: 1.4,
                   ),
@@ -489,8 +554,7 @@ class _UpdateCheckCardState extends State<_UpdateCheckCard> {
             children: [
               Expanded(
                 child: BtFlowSecondaryButton(
-                  label:
-                      result == null ? 'Check for Updates' : 'Check Again',
+                  label: result == null ? 'Check for Updates' : 'Check Again',
                   icon: Icons.refresh_rounded,
                   expand: true,
                   onPressed: _checking ? null : _check,
@@ -660,10 +724,10 @@ class _ThemeSection extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: ListTile(
-              tileColor: const Color(0x14FAF9F5),
+              tileColor: BttColors.glassSurface,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(28),
-                side: const BorderSide(color: Color(0x29FAF9F5)),
+                side: BorderSide(color: BttColors.borderSubtle),
               ),
               leading: Container(
                 width: 30,
@@ -981,13 +1045,21 @@ class _SettingsRow extends StatelessWidget {
 
 /// v2 `.glass` card decoration.
 BoxDecoration v2Glass({double radius = 28}) => BoxDecoration(
-      gradient: const LinearGradient(
+      // Item 18: glass follows the chosen brightness — ivory glass on
+      // the dark sea, deeper ivory/beige glass on the pale sea.
+      gradient: LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [Color(0x1CFAF9F5), Color(0x09FAF9F5)],
+        colors: BttColors.isLight
+            ? const [Color(0xB8FAF9F5), Color(0x8CEDE6D6)]
+            : const [Color(0x1CFAF9F5), Color(0x09FAF9F5)],
       ),
       borderRadius: BorderRadius.circular(radius),
-      border: Border.all(color: const Color(0x29FAF9F5)),
+      border: Border.all(
+        color: BttColors.isLight
+            ? const Color(0x2E052138)
+            : const Color(0x29FAF9F5),
+      ),
       boxShadow: const [
         BoxShadow(
           color: Color(0x73000000),
@@ -1016,8 +1088,8 @@ class V2Head extends StatelessWidget {
       children: [
         Text(
           eyebrow.toUpperCase(),
-          style: const TextStyle(
-            color: Color(0x9EFAF9F5),
+          style: TextStyle(
+            color: BttColors.textMuted,
             fontSize: 10.5,
             letterSpacing: 2.7,
           ),
@@ -1025,8 +1097,8 @@ class V2Head extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           headline,
-          style: const TextStyle(
-            color: Color(0xFFFAF9F5),
+          style: TextStyle(
+            color: BttColors.textPrimary,
             fontSize: 40,
             height: 0.98,
             letterSpacing: -0.4,
@@ -1036,8 +1108,8 @@ class V2Head extends StatelessWidget {
         const SizedBox(height: 10),
         Text(
           sub,
-          style: const TextStyle(
-            color: Color(0xA8FAF9F5),
+          style: TextStyle(
+            color: BttColors.textSecondary,
             fontSize: 14,
             height: 1.45,
           ),
@@ -1173,7 +1245,7 @@ class V2Pill extends StatelessWidget {
       child: Text(
         label,
         maxLines: 1,
-        style: TextStyle(
+        style: const TextStyle(
           color: BtFlowColors.beige,
           fontSize: 10.5,
           fontWeight: FontWeight.w700,
@@ -1230,8 +1302,8 @@ class V2Card extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: const TextStyle(
-                          color: Color(0xFFFAF9F5),
+                        style: TextStyle(
+                          color: BttColors.textPrimary,
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
                         ),
@@ -1239,8 +1311,8 @@ class V2Card extends StatelessWidget {
                       const SizedBox(height: 3),
                       Text(
                         subtitle,
-                        style: const TextStyle(
-                          color: Color(0x9EFAF9F5),
+                        style: TextStyle(
+                          color: BttColors.textSecondary,
                           fontSize: 12.5,
                           height: 1.4,
                         ),
@@ -1253,9 +1325,9 @@ class V2Card extends StatelessWidget {
                   trailing!,
                 ] else if (chevron) ...[
                   const SizedBox(width: 6),
-                  const Icon(
+                  Icon(
                     Icons.chevron_right_rounded,
-                    color: Color(0x8CFAF9F5),
+                    color: BttColors.textMuted,
                     size: 20,
                   ),
                 ],

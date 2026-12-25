@@ -1,7 +1,10 @@
+import 'dart:ui' as ui;
+
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:btmu/app/app.dart';
+import 'package:btmu/app/perf/resource_mode.dart';
 import 'package:btmu/app/providers/app_providers.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
 import 'package:btmu/app/theme/btt_theme_variant.dart';
@@ -17,14 +20,39 @@ import 'package:btmu/features/provider/provider_store.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Ahmed crash audit 2026-12-25 (items 6/11, top priority): an
+  // uncaught async error (a failed skip, a cover save racing a track
+  // change) must never take the whole app down mid-song. Log it and
+  // keep playing; the failing action reports through its own path.
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    debugPrint('Btmus uncaught framework error: ${details.exception}');
+  };
+  ui.PlatformDispatcher.instance.onError = (error, stack) {
+    debugPrint('Btmus uncaught async error (kept alive): $error\n$stack');
+    return true;
+  };
+
   // Btmus 4.2: hard artwork cache cap. The default Flutter image cache
   // is allowed to grow to 100 MB / 1000 images, which on a 4 GB iPhone XS
-  // Max translates to memory pressure during library scrolls. Cap it
-  // hard: 48 MB and 160 images is plenty for the covers visible at any
-  // moment (each cover is decoded at display size, never full-res).
+  // Max translates to memory pressure during library scrolls. Lowered
+  // further 2026-12-25 (crash after skipping 3-4 songs): 32 MB / 120
+  // images. Covers decode at display size (btt_artwork.dart caps both
+  // dimensions), so the visible set is a few MB; the rest is headroom
+  // the OS never has to reclaim by killing other apps.
   PaintingBinding.instance.imageCache
-    ..maximumSize = 160
-    ..maximumSizeBytes = 48 * 1024 * 1024;
+    ..maximumSize = 120
+    ..maximumSizeBytes = 32 * 1024 * 1024;
+
+  // Item 16 + theme choice: load before the first frame so a
+  // low-resources user never pays for one animated frame. Both
+  // loaders self-guard; the try is belt and braces.
+  try {
+    await BtResourceMode.load();
+    await BtThemeChoice.load();
+  } catch (e) {
+    debugPrint('Btmus startup: resource/theme load failed: $e');
+  }
 
   final db = LocalDatabase.instance;
   // Guarded startup (Android white-screen fix): nothing before runApp()
@@ -55,7 +83,8 @@ Future<void> main() async {
   try {
     final savedFontFile = await store.getCustomFontFileName();
     if (savedFontFile != null) {
-      loadedFontFamily = await CustomFontService.loadInstalledFont(savedFontFile);
+      loadedFontFamily =
+          await CustomFontService.loadInstalledFont(savedFontFile);
     }
   } catch (e) {
     debugPrint('Btmus startup: custom font load failed, using built-ins: $e');

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:btmu/app/btt_page_route.dart';
 import 'package:btmu/app/providers/app_providers.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
+import 'package:btmu/app/widgets/btt_logo_mark.dart';
 import 'package:btmu/data/repositories/playlist_repository.dart';
 import 'package:btmu/features/playlists/playlist_detail_screen.dart';
 
@@ -61,7 +62,8 @@ class _PlaylistsBodyState extends ConsumerState<PlaylistsBody> {
             const SizedBox(height: 10),
             TextField(
               controller: descCtrl,
-              decoration: const InputDecoration(labelText: 'Description (optional)'),
+              decoration:
+                  const InputDecoration(labelText: 'Description (optional)'),
             ),
           ],
         ),
@@ -184,10 +186,11 @@ class _PlaylistsBodyState extends ConsumerState<PlaylistsBody> {
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: FilledButton.icon(
+                // Item 13: BT oil plus, mostly white, no animation.
+                child: BtOilPlusButton(
+                  label: 'New Playlist',
+                  semanticLabel: 'New Playlist',
                   onPressed: _busy ? null : _showCreateDialog,
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('New Playlist'),
                 ),
               ),
             ],
@@ -203,14 +206,16 @@ class _PlaylistsBodyState extends ConsumerState<PlaylistsBody> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.queue_music_rounded, size: 52, color: BttColors.textMuted),
+                      Icon(Icons.queue_music_rounded,
+                          size: 52, color: BttColors.textMuted),
                       const SizedBox(height: 12),
-                      Text('No playlists yet', style: Theme.of(context).textTheme.titleMedium),
+                      Text('No playlists yet',
+                          style: Theme.of(context).textTheme.titleMedium),
                       const SizedBox(height: 12),
-                      FilledButton.icon(
+                      BtOilPlusButton(
+                        label: 'Create Playlist',
+                        semanticLabel: 'Create Playlist',
                         onPressed: _busy ? null : _showCreateDialog,
-                        icon: const Icon(Icons.add_rounded),
-                        label: const Text('Create Playlist'),
                       ),
                       const SizedBox(height: 10),
                       OutlinedButton.icon(
@@ -238,14 +243,18 @@ class _PlaylistsBodyState extends ConsumerState<PlaylistsBody> {
                     ),
                     leading: CircleAvatar(
                       backgroundColor: BttColors.bgCardHighlight,
-                      child: Icon(Icons.queue_music_rounded, color: BttColors.accentViolet),
+                      child: Icon(Icons.queue_music_rounded,
+                          color: BttColors.accentViolet),
                     ),
                     title: Text(pl.name),
                     subtitle: Text('${pl.trackIds.length} track(s)'),
                     trailing: IconButton(
-                      icon: Icon(Icons.delete_outline_rounded, color: BttColors.textMuted),
+                      icon: Icon(Icons.delete_outline_rounded,
+                          color: BttColors.textMuted),
                       onPressed: () async {
-                        await ref.read(playlistRepositoryProvider).deletePlaylist(pl.id);
+                        await ref
+                            .read(playlistRepositoryProvider)
+                            .deletePlaylist(pl.id);
                         ref.invalidate(playlistsProvider);
                       },
                     ),

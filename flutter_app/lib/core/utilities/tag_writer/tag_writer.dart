@@ -169,6 +169,17 @@ abstract final class TagWriter {
       throw const TagWriterException('Nothing to save into the song file.');
     }
     final mime = (mimeType ?? 'image/jpeg').trim().toLowerCase();
+    // Crash guard (Ahmed 2026-12-25 item 6): in-memory tag rewrite
+    // holds ~2x file size. A huge FLAC in RAM jetsams the app and
+    // takes other apps with it. Above the cap, keep cover/tags in
+    // DB+sidecar only and never touch the file.
+    try {
+      if (await file.length() > 48 * 1024 * 1024) {
+        return const TagSaveResult(TagEmbedResult.sidecarOnly);
+      }
+    } on FileSystemException catch (e) {
+      throw TagWriterException('Cannot stat ${file.path}: ${e.message}');
+    }
     final Uint8List original;
     try {
       original = await file.readAsBytes();
@@ -186,10 +197,14 @@ abstract final class TagWriter {
     var renamed = false;
     try {
       await temp.writeAsBytes(updated, flush: true);
-      _verifySave(await temp.readAsBytes(), normalized, tags, cover);
+      // Updated bytes were already verified in memory above; a full
+      // readback would hold a third copy of the song in RAM (item 6).
+      if (await temp.length() != updated.length) {
+        throw const TagWriterException('Temp write truncated.');
+      }
       if (keepBackup) {
         final backupTemp = File('${backup.path}.$stamp.tmp');
-        await backupTemp.writeAsBytes(original, flush: true);
+        await file.copy(backupTemp.path); // streamed by the OS
         await backupTemp.rename(backup.path);
       }
       await temp.rename(file.path);

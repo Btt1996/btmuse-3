@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:btmu/app/providers/app_providers.dart';
 import 'package:btmu/app/theme/bt_flow_tokens.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
-import 'package:btmu/app/widgets/bt_flow_controls.dart';
+import 'package:btmu/app/widgets/bt_controls_family.dart';
 import 'package:btmu/app/widgets/btt_artwork.dart';
 import 'package:btmu/app/widgets/bt_sea_widgets.dart';
 import 'package:btmu/data/models/track.dart';
@@ -73,11 +73,24 @@ class MiniPlayer extends ConsumerWidget {
               mediaDuration: handler.mediaItem.value?.duration,
             );
 
-            return GestureDetector(
+            return Dismissible(
+              key: ValueKey('mini-player-${track.id}'),
+              direction: DismissDirection.horizontal,
+              dismissThresholds: const {
+                DismissDirection.startToEnd: 0.45,
+                DismissDirection.endToStart: 0.45,
+              },
+              onDismissed: (_) {
+                HapticFeedback.mediumImpact();
+                handler.stopAndClear();
+              },
+              child: GestureDetector(
               onTap: () {
                 onPlayerOpened?.call();
                 showModalBottomSheet<void>(
                   context: context,
+                  routeSettings:
+                      const RouteSettings(name: 'bt-fullscreen-player'),
                   isScrollControlled: true,
                   backgroundColor: Colors.transparent,
                   // The fullscreen player owns the dismiss gesture itself
@@ -124,7 +137,9 @@ class MiniPlayer extends ConsumerWidget {
                                 style: Theme.of(context)
                                     .textTheme
                                     .titleMedium
-                                    ?.copyWith(fontSize: 16, fontWeight: FontWeight.w700),
+                                    ?.copyWith(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700),
                               ),
                               Text(
                                 track.artist,
@@ -138,17 +153,20 @@ class MiniPlayer extends ConsumerWidget {
                             ],
                           ),
                         ),
-                        // The two-layer blue media disc with its beige
-                        // ring; folded, the circle's stream arc carries
-                        // the progress and a tap restores these controls
-                        // — never lost silently.
-                        BtFlowMediaButton(
-                          size: 44,
-                          icon: playing
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
-                          tooltip: playing ? 'Pause' : 'Play',
-                          onPressed: () {
+                        // Item 9 oil, mini size: play is the oil
+                        // bubble (keeps animation in low-resources,
+                        // item 16); next is blue+red oil, static —
+                        // the mini-player is always on screen, so it
+                        // must not burn frames (item 11 perf).
+                        BtOilButton(
+                          spec: BtOilSpec.bubble,
+                          shape: BtOilShape.bubble,
+                          size: 46,
+                          playing: playing,
+                          absorbShock: playing,
+                          freezeInLow: false,
+                          semanticLabel: playing ? 'Pause' : 'Play',
+                          onTap: () {
                             HapticFeedback.lightImpact();
                             if (playing) {
                               handler.pause();
@@ -156,17 +174,29 @@ class MiniPlayer extends ConsumerWidget {
                               handler.play();
                             }
                           },
+                          child: Icon(
+                            playing
+                                ? Icons.pause_rounded
+                                : Icons.play_arrow_rounded,
+                            size: 22,
+                            color: const Color(0xFFFAF9F5),
+                          ),
                         ),
                         const SizedBox(width: 4),
-                        BtFlowIconButton(
-                          icon: Icons.skip_next_rounded,
-                          tooltip: 'Next',
+                        BtOilButton(
+                          spec: BtOilSpec.next,
                           size: 44,
-                          iconSize: 26,
-                          onPressed: () {
+                          animated: false,
+                          semanticLabel: 'Next',
+                          onTap: () {
                             HapticFeedback.lightImpact();
                             handler.skipToNext();
                           },
+                          child: const Icon(
+                            Icons.skip_next_rounded,
+                            size: 24,
+                            color: Color(0xFFFAF9F5),
+                          ),
                         ),
                       ],
                     ),
@@ -205,12 +235,12 @@ class MiniPlayer extends ConsumerWidget {
                                         child: Container(
                                           height: 4,
                                           decoration: const BoxDecoration(
-                                            // The Flow stream: the blue
-                                            // current flowing into beige.
+                                            // Seek law: blue heating
+                                            // to red along the song.
                                             gradient: LinearGradient(colors: [
                                               BtFlowColors.blueCurrentBright,
                                               BtFlowColors.blueBase,
-                                              BtFlowColors.beige,
+                                              BtFlowColors.crimsonBright,
                                             ]),
                                           ),
                                         ),
@@ -224,8 +254,8 @@ class MiniPlayer extends ConsumerWidget {
                                 top: 0,
                                 child: SharbonCursor(
                                   size: 14,
-                                  outlineColor:
-                                      BtFlowColors.ivory.withValues(alpha: 0.30),
+                                  outlineColor: BtFlowColors.ivory
+                                      .withValues(alpha: 0.30),
                                   eyeColor: BtFlowColors.ivory,
                                 ),
                               ),
@@ -236,6 +266,7 @@ class MiniPlayer extends ConsumerWidget {
                     ),
                   ],
                 ),
+              ),
               ),
             );
           },

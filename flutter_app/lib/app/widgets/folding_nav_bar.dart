@@ -33,6 +33,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:btmu/app/btt_motion.dart';
+import 'package:btmu/app/perf/resource_mode.dart';
 import 'package:btmu/app/providers/app_providers.dart';
 import 'package:btmu/core/services/btt_audio_handler.dart';
 
@@ -208,11 +209,16 @@ class FoldingNavDestination {
   final IconData selectedIcon;
   final String label;
 
+  /// Item 12: this tab's own colour identity — the sliding pill
+  /// takes it (and changes colour) when the tab is selected.
+  final Color identity;
+
   const FoldingNavDestination({
     required this.tabIndex,
     required this.icon,
     required this.selectedIcon,
     required this.label,
+    this.identity = const Color(0xFF0E5478),
   });
 }
 
@@ -234,7 +240,7 @@ class FoldingNavDestination {
 /// [isPlaying] when the shell passes them, otherwise the disc reads
 /// `audioHandlerProvider` itself (play/pause toggle, live icon). With
 /// no ProviderScope (widget tests) it degrades to a plain disc.
-class FoldingNavBar extends StatelessWidget {
+class FoldingNavBar extends StatefulWidget {
   final double expansion;
   final int selectedIndex;
   final List<FoldingNavDestination> destinations;
@@ -261,12 +267,59 @@ class FoldingNavBar extends StatelessWidget {
     this.isPlaying,
   });
 
-  static const double circleSize = 96;
+  /// Item 12: the ignored bar becomes a beautiful oil circle of
+  /// proper size (~64dp, not the old huge droplet).
+  static const double circleSize = 64;
   static const double pillHeight = 66;
 
   @override
+  State<FoldingNavBar> createState() => _FoldingNavBarState();
+}
+
+class _FoldingNavBarState extends State<FoldingNavBar>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _oil = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 7),
+  );
+  bool _reduceMotion = false;
+
+  @override
+  void initState() {
+    super.initState();
+    BtResourceMode.low.addListener(_syncOil);
+  }
+
+  @override
+  void didUpdateWidget(FoldingNavBar old) {
+    super.didUpdateWidget(old);
+    _syncOil();
+  }
+
+  @override
+  void dispose() {
+    BtResourceMode.low.removeListener(_syncOil);
+    _oil.dispose();
+    super.dispose();
+  }
+
+  /// Oil drifts only while folded, never in light-on-resources mode
+  /// (item 16) or under reduced motion — zero cost when expanded.
+  void _syncOil() {
+    final run =
+        widget.expansion < 0.99 && !BtResourceMode.low.value && !_reduceMotion;
+    if (run && !_oil.isAnimating) {
+      _oil.repeat();
+    } else if (!run && _oil.isAnimating) {
+      _oil.stop();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final t = expansion.clamp(0.0, 1.0);
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    _syncOil();
+    final t = widget.expansion.clamp(0.0, 1.0);
     // Labels / disc leave first; the droplet glyphs arrive last.
     final detail = ((t - 0.35) / 0.65).clamp(0.0, 1.0);
     final folded = t < 0.5;
@@ -274,10 +327,11 @@ class FoldingNavBar extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final fullWidth = constraints.maxWidth;
-        final width = lerpDouble(circleSize, fullWidth, t)!;
-        final height = lerpDouble(circleSize, pillHeight, t)!;
-        final radius = BorderRadius.circular(
-            lerpDouble(circleSize / 2, pillHeight / 2, t)!);
+        final width = lerpDouble(FoldingNavBar.circleSize, fullWidth, t)!;
+        final height =
+            lerpDouble(FoldingNavBar.circleSize, FoldingNavBar.pillHeight, t)!;
+        final radius = BorderRadius.circular(lerpDouble(
+            FoldingNavBar.circleSize / 2, FoldingNavBar.pillHeight / 2, t)!);
         // Expanded pill centres; the folded droplet sits right,
         // where Sharbon catches it (v2: right 34, bottom 96).
         return Align(
@@ -295,23 +349,25 @@ class FoldingNavBar extends StatelessWidget {
                         // Folded: droplet radial glass. Expanded: the
                         // v2 linear glass. Cross-faded by lerping the
                         // gradient stops' colours through alpha.
+                        // Own identity + V2 touch: Btmus deep-sea
+                        // field (the old plum/purple is gone).
                         gradient: LinearGradient(
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                           colors: [
                             Color.lerp(
-                              const Color(0xE6571030),
-                              const Color(0xF0261226),
+                              const Color(0xF0082A45),
+                              const Color(0xF2082A45),
                               t,
                             )!,
                             Color.lerp(
-                              const Color(0xE63A0C32),
-                              const Color(0xF01A0C1E),
+                              const Color(0xF0052138),
+                              const Color(0xF2052138),
                               t,
                             )!,
                             Color.lerp(
-                              const Color(0x8C0A0A09),
-                              const Color(0xF5100914),
+                              const Color(0xF0031728),
+                              const Color(0xF5031728),
                               t,
                             )!,
                           ],
@@ -332,7 +388,7 @@ class FoldingNavBar extends StatelessWidget {
                             offset: Offset(0, 18),
                           ),
                           BoxShadow(
-                            color: const Color(0xFFD51240)
+                            color: const Color(0xFF8B192E)
                                 .withValues(alpha: 0.28 * (1 - t)),
                             blurRadius: 44,
                             offset: const Offset(0, 10),
@@ -355,6 +411,31 @@ class FoldingNavBar extends StatelessWidget {
                                 ),
                               ),
                             ),
+                            // Item 12: sliding identity pill behind
+                            // the selected tab; it travels and
+                            // changes colour between tabs.
+                            if (detail > 0) _slidingPill(width, detail),
+                            // Item 12: folded = BT oil circle
+                            // (sidebar-bubble technique: four blurred
+                            // swimming bodies, breathing flow shape).
+                            if (t < 1.0)
+                              Positioned.fill(
+                                child: IgnorePointer(
+                                  child: Opacity(
+                                    opacity: 1.0 - detail,
+                                    child: AnimatedBuilder(
+                                      animation: _oil,
+                                      builder: (context, _) => CustomPaint(
+                                        painter: _BtOilCirclePainter(
+                                          phase: BtResourceMode.low.value
+                                              ? 0.25
+                                              : _oil.value,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ExcludeSemantics(
                               excluding: folded,
                               child: IgnorePointer(
@@ -369,31 +450,19 @@ class FoldingNavBar extends StatelessWidget {
                                 ),
                               ),
                             ),
-                            // The folded droplet: three glyphs inside
-                            // (v2: library / play / import).
+                            // The folded oil circle carries the
+                            // selected tab's original symbol.
                             if (t < 1.0)
                               Positioned.fill(
                                 child: IgnorePointer(
                                   child: Opacity(
                                     opacity: 1.0 - detail,
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Icon(_dropletIcon(1),
-                                            color: Colors.white, size: 19),
-                                        const SizedBox(width: 7),
-                                        Icon(
-                                          (isPlaying ?? false)
-                                              ? Icons.pause_rounded
-                                              : Icons.play_arrow_rounded,
-                                          color: Colors.white,
-                                          size: 19,
-                                        ),
-                                        const SizedBox(width: 7),
-                                        Icon(_dropletIcon(3),
-                                            color: Colors.white, size: 19),
-                                      ],
+                                    child: Center(
+                                      child: Icon(
+                                        _selectedDestination.selectedIcon,
+                                        color: const Color(0xFFFAF9F5),
+                                        size: 24,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -403,7 +472,7 @@ class FoldingNavBar extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (playbackProgress != null && t < 1.0)
+                  if (widget.playbackProgress != null && t < 1.0)
                     Positioned.fill(
                       child: IgnorePointer(
                         child: Opacity(
@@ -411,11 +480,11 @@ class FoldingNavBar extends StatelessWidget {
                           child: CustomPaint(
                             key: const ValueKey('btmus-playback-arc'),
                             painter: _PlaybackArcPainter(
-                              progress: playbackProgress!,
+                              progress: widget.playbackProgress!,
                               colors: const [
-                                Color(0xFF9B2D86),
-                                Color(0xFFFF9BB0),
-                                Color(0xFFD51240),
+                                Color(0xFF0E5478),
+                                Color(0xFFFAF9F5),
+                                Color(0xFF8B192E),
                               ],
                             ),
                           ),
@@ -427,10 +496,10 @@ class FoldingNavBar extends StatelessWidget {
                       child: Semantics(
                         button: true,
                         label: 'Open navigation',
-                        onTap: onExpandTap,
+                        onTap: widget.onExpandTap,
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
-                          onTap: onExpandTap,
+                          onTap: widget.onExpandTap,
                         ),
                       ),
                     ),
@@ -443,22 +512,70 @@ class FoldingNavBar extends StatelessWidget {
     );
   }
 
-  IconData _dropletIcon(int index) {
-    if (destinations.isEmpty) return Icons.circle_outlined;
-    final d = destinations[index.clamp(0, destinations.length - 1)];
-    return d.icon;
+  /// One tab is always selected (item 12): fall back to the first
+  /// destination rather than showing none.
+  FoldingNavDestination get _selectedDestination {
+    for (final d in widget.destinations) {
+      if (d.tabIndex == widget.selectedIndex) return d;
+    }
+    return widget.destinations.first;
+  }
+
+  int get _selectedSlot {
+    final i = widget.destinations
+        .indexWhere((d) => d.tabIndex == widget.selectedIndex);
+    return i < 0 ? 0 : i;
+  }
+
+  /// The sliding pill (preview bt-lower-bar-only: .55s travel,
+  /// colour changes with the tab). Geometry mirrors the Row:
+  /// equal Expanded items split around the centre disc slot.
+  Widget _slidingPill(double width, double detail) {
+    final n = widget.destinations.length;
+    if (n == 0) return const SizedBox.shrink();
+    final split = (n / 2).ceil();
+    final discSlot = 52.0 * detail;
+    final itemW = (width - discSlot) / n;
+    final slot = _selectedSlot;
+    final left = slot < split
+        ? slot * itemW
+        : split * itemW + discSlot + (slot - split) * itemW;
+    return AnimatedPositioned(
+      duration:
+          _reduceMotion ? Duration.zero : const Duration(milliseconds: 550),
+      curve: const Cubic(0.2, 0.75, 0.18, 1),
+      left: left + 6,
+      top: 8,
+      bottom: 8,
+      width: math.max(0, itemW - 12),
+      child: IgnorePointer(
+        child: Opacity(
+          opacity: detail,
+          child: AnimatedContainer(
+            duration: _reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 550),
+            curve: const Cubic(0.2, 0.75, 0.18, 1),
+            decoration: BoxDecoration(
+              color: _selectedDestination.identity,
+              borderRadius: BorderRadius.circular(999),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   /// Destinations split around the centre play disc: first half, disc,
   /// second half (v2: home / library / ▶ / import / settings).
   List<Widget> _pillChildren(BuildContext context, double t, double detail) {
-    final split = (destinations.length / 2).ceil();
+    final split = (widget.destinations.length / 2).ceil();
     return [
-      for (var i = 0; i < destinations.length; i++) ...[
+      for (var i = 0; i < widget.destinations.length; i++) ...[
         if (i == split) _playDisc(detail),
-        _item(context, destinations[i], t, detail),
+        _item(context, widget.destinations[i], t, detail),
       ],
-      if (destinations.length <= split) _playDisc(detail),
+      if (widget.destinations.length <= split) _playDisc(detail),
     ];
   }
 
@@ -481,15 +598,15 @@ class FoldingNavBar extends StatelessWidget {
                     center: Alignment(-0.36, -0.44),
                     radius: 1.05,
                     colors: [
-                      Color(0xFFD51240),
-                      Color(0xFFC04D36),
-                      Color(0xFF8F3524),
+                      Color(0xFF8B192E),
+                      Color(0xFF6D172A),
+                      Color(0xFF47101D),
                     ],
                     stops: [0, 0.62, 1],
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: Color(0x8CC04D36),
+                      color: Color(0x8C6D172A),
                       blurRadius: 24,
                       offset: Offset(0, 9),
                     ),
@@ -507,8 +624,8 @@ class FoldingNavBar extends StatelessWidget {
     return Center(
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: 4 * detail),
-        child: onPlayTap != null
-            ? disc(isPlaying ?? false, onPlayTap)
+        child: widget.onPlayTap != null
+            ? disc(widget.isPlaying ?? false, widget.onPlayTap)
             : Consumer(
                 builder: (context, ref, _) {
                   // Self-wire to the real handler; no scope / no
@@ -519,7 +636,9 @@ class FoldingNavBar extends StatelessWidget {
                   } catch (_) {
                     handler = null;
                   }
-                  if (handler == null) return disc(isPlaying ?? false, null);
+                  if (handler == null) {
+                    return disc(widget.isPlaying ?? false, null);
+                  }
                   final h = handler;
                   return StreamBuilder<PlaybackState>(
                     stream: h.playbackState,
@@ -543,15 +662,19 @@ class FoldingNavBar extends StatelessWidget {
     double t,
     double detail,
   ) {
-    final selected = selectedIndex == d.tabIndex;
+    final selected = d.tabIndex == _selectedDestination.tabIndex;
+    // Dominant-section text rule: beige identity pill takes deep ink,
+    // dark identity pills take ivory.
     final color = selected
-        ? Colors.white
+        ? (d.identity.computeLuminance() > 0.35
+            ? const Color(0xFF052138)
+            : const Color(0xFFFAF9F5))
         : const Color(0xFFFAF9F5).withValues(alpha: 0.78);
     return Expanded(
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
-          onTap: () => onSelected(d.tabIndex),
+          onTap: () => widget.onSelected(d.tabIndex),
           borderRadius: BorderRadius.circular(999),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -561,11 +684,7 @@ class FoldingNavBar extends StatelessWidget {
                 selected ? d.selectedIcon : d.icon,
                 color: color,
                 size: lerpDouble(16, 23, t),
-                shadows: selected
-                    ? const [
-                        Shadow(color: Color(0xE6148CBE), blurRadius: 9),
-                      ]
-                    : null,
+                shadows: null,
               ),
               ClipRect(
                 child: Align(
@@ -617,11 +736,11 @@ class _BarWavesPainter extends CustomPainter {
 
     canvas.drawPath(
       wave(size.height * 0.58, 9),
-      Paint()..color = const Color(0xFF6D2797).withValues(alpha: 0.34),
+      Paint()..color = const Color(0xFF0E5478).withValues(alpha: 0.34),
     );
     canvas.drawPath(
       wave(size.height * 0.78, 7),
-      Paint()..color = const Color(0xFFC04D36).withValues(alpha: 0.26),
+      Paint()..color = const Color(0xFF8B192E).withValues(alpha: 0.26),
     );
   }
 
@@ -662,4 +781,55 @@ class _PlaybackArcPainter extends CustomPainter {
   @override
   bool shouldRepaint(_PlaybackArcPainter old) =>
       old.progress != progress || old.colors != colors;
+}
+
+/// The folded bar's BT oil (item 12, sidebar-bubble technique):
+/// four blurred bodies — ivory, bright blue, deep blue, crimson —
+/// swimming inside a breathing flow shape. Cheap: one CustomPaint,
+/// no BackdropFilter; frozen by the caller in low-resources mode.
+class _BtOilCirclePainter extends CustomPainter {
+  const _BtOilCirclePainter({required this.phase});
+
+  /// 0..1 drift phase.
+  final double phase;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final r = math.min(size.width, size.height) / 2;
+    final breathe = 1 + 0.03 * math.sin(phase * math.pi * 2);
+    final shape = RRect.fromRectAndRadius(
+      Rect.fromCircle(center: c, radius: r * breathe),
+      Radius.circular(r * 0.92),
+    );
+    canvas.save();
+    canvas.clipRRect(shape);
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = const Color(0xFF022644),
+    );
+    void body(double fx, double fy, double fr, Color color, double speed) {
+      final a = phase * math.pi * 2 * speed;
+      final centre = Offset(
+        size.width * fx + math.cos(a) * r * 0.16,
+        size.height * fy + math.sin(a * 1.3) * r * 0.14,
+      );
+      canvas.drawCircle(
+        centre,
+        r * fr,
+        Paint()
+          ..color = color
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.34),
+      );
+    }
+
+    body(0.30, 0.26, 0.62, const Color(0xFFFAF9F5), 1);
+    body(0.76, 0.34, 0.66, const Color(0xFF0E5478), -0.8);
+    body(0.34, 0.82, 0.7, const Color(0xFF084A78), 0.6);
+    body(0.82, 0.84, 0.58, const Color(0xFF8B192E), -1.1);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_BtOilCirclePainter old) => old.phase != phase;
 }

@@ -35,6 +35,7 @@ import 'package:btmu/app/theme/btt_theme.dart';
 import 'package:btmu/app/theme/bt_flow_tokens.dart';
 import 'package:btmu/app/widgets/bt_flow_controls.dart';
 import 'package:btmu/app/widgets/btt_artwork.dart';
+import 'package:btmu/app/widgets/btt_logo_mark.dart';
 import 'package:btmu/app/widgets/btt_press_scale.dart';
 import 'package:btmu/features/library/playlist_picker_sheet.dart';
 import 'package:btmu/app/widgets/bt_sea_widgets.dart';
@@ -142,8 +143,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   /// honest result on the inline status line.
   Future<void> _addToPlaylist(List<Track> tracks) async {
     if (tracks.isEmpty) return;
-    final result =
-        await showPlaylistPickerSheet(context, tracks: tracks);
+    final result = await showPlaylistPickerSheet(context, tracks: tracks);
     if (!mounted || result == null) return;
     setState(() {
       _status = result.summary;
@@ -353,49 +353,49 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             child: Stack(
               children: [
                 CustomScrollView(
-              // A swipe always registers, even on a short or empty library.
-              physics: const AlwaysScrollableScrollPhysics(),
-              // Pre-build ~5 rows beyond the viewport so fast scrolls
-              // never wait on row construction (itemExtent is fixed).
-              scrollCacheExtent: const ScrollCacheExtent.pixels(520),
-              slivers: [
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
-                  sliver: SliverToBoxAdapter(child: header),
-                ),
-                ...tracksAsync.when(
-                  loading: () => const [
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.all(40),
-                        child: Center(child: CircularProgressIndicator()),
-                      ),
-                    ),
-                  ],
-                  error: (err, _) => [
+                  // A swipe always registers, even on a short or empty library.
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  // Pre-build ~5 rows beyond the viewport so fast scrolls
+                  // never wait on row construction (itemExtent is fixed).
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(520),
+                  slivers: [
                     SliverPadding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      sliver: SliverToBoxAdapter(
-                        child: Container(
-                          decoration: _v2Glass(radius: 28),
-                          padding: const EdgeInsets.all(24),
-                          child: Text('Failed to load library: $err'),
+                      padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
+                      sliver: SliverToBoxAdapter(child: header),
+                    ),
+                    ...tracksAsync.when(
+                      loading: () => const [
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: EdgeInsets.all(40),
+                            child: Center(child: CircularProgressIndicator()),
+                          ),
                         ),
+                      ],
+                      error: (err, _) => [
+                        SliverPadding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          sliver: SliverToBoxAdapter(
+                            child: Container(
+                              decoration: _v2Glass(radius: 28),
+                              padding: const EdgeInsets.all(24),
+                              child: Text('Failed to load library: $err'),
+                            ),
+                          ),
+                        ),
+                      ],
+                      data: (allTracks) => _content(
+                        context,
+                        segment,
+                        allTracks,
+                        handler,
+                        currentId: snap.data?.id,
                       ),
                     ),
+                    SliverToBoxAdapter(
+                      child: SizedBox(height: _selecting ? 300 : 196),
+                    ),
                   ],
-                  data: (allTracks) => _content(
-                    context,
-                    segment,
-                    allTracks,
-                    handler,
-                    currentId: snap.data?.id,
-                  ),
-                ),
-                SliverToBoxAdapter(
-                  child: SizedBox(height: _selecting ? 300 : 196),
-                ),
-                ],
                 ),
                 if (_selecting)
                   Positioned(
@@ -468,8 +468,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             icon: Icons.playlist_add_rounded,
             compact: true,
             filled: true,
-            onPressed:
-                n == 0 ? null : () => _addToPlaylist(selectedTracks),
+            onPressed: n == 0 ? null : () => _addToPlaylist(selectedTracks),
           ),
         ],
       ),
@@ -595,8 +594,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              for (final (value, label) in _segments) ...[
-                _chip(context, label, selected: segment == value, onTap: () {
+              for (var i = 0; i < _segments.length; i++) ...[
+                _chip(context, _segments[i].$2,
+                    index: i, selected: segment == _segments[i].$1, onTap: () {
+                  final value = _segments[i].$1;
                   if (value != 'Tracks' && value != 'Favorites') {
                     _selecting = false;
                     _selectedIds.clear();
@@ -647,8 +648,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   }
 
   Widget _chip(BuildContext context, String label,
-      {required bool selected, required VoidCallback onTap}) {
-    return BtFlowChoiceChip(label: label, selected: selected, onTap: onTap);
+      {required int index,
+      required bool selected,
+      required VoidCallback onTap}) {
+    return _BtIdentityChip(
+        label: label, index: index, selected: selected, onTap: onTap);
   }
 
   List<Widget> _content(
@@ -769,9 +773,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                             ],
                             // Ahmed, 2026-12-25: a plus on each song —
                             // tap adds THIS song to a playlist.
-                            BtFlowPlusButton(
-                              semanticLabel:
-                                  'Add ${t.title} to playlist',
+                            // Item 13: BT oil plus, mostly white,
+                            // no animation.
+                            BtOilPlusButton(
+                              semanticLabel: 'Add ${t.title} to playlist',
                               onPressed: () => _addToPlaylist([t]),
                             ),
                           ],
@@ -853,15 +858,14 @@ class _IslandRow extends StatelessWidget {
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                         colors: [
-                          BtFlowColors.crimsonBright
-                              .withValues(alpha: 0.30),
+                          BtFlowColors.crimsonBright.withValues(alpha: 0.30),
                           BttColors.textPrimary.withValues(alpha: 0.08),
                         ],
                       ),
                       borderRadius: BorderRadius.circular(28),
                       border: Border.all(
-                        color: BtFlowColors.crimsonBright
-                            .withValues(alpha: 0.85),
+                        color:
+                            BtFlowColors.crimsonBright.withValues(alpha: 0.85),
                         width: 1.6,
                       ),
                     )
@@ -1029,6 +1033,112 @@ class _EmptyLibrary extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// Ahmed item 15 (2026-12-25): each library chip its OWN identity —
+/// different colour AND shape per chip, flat (NOT oily), not copies.
+/// Selected = solid identity colour with dominant-rule ink;
+/// unselected = quiet identity tint with identity ink and border.
+class _BtIdentityChip extends StatelessWidget {
+  const _BtIdentityChip({
+    required this.label,
+    required this.index,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final int index;
+  final bool selected;
+  final VoidCallback onTap;
+
+  // All / Favourites / Artists / Albums / Playlists.
+  static const _identities = <(Color, BorderRadius)>[
+    // All: dive blue, full pill.
+    (Color(0xFF043860), BorderRadius.all(Radius.circular(999))),
+    // Favourites: MAGO crimson, leaf corner bottom-left.
+    (
+      Color(0xFF6D172A),
+      BorderRadius.only(
+        topLeft: Radius.circular(999),
+        topRight: Radius.circular(999),
+        bottomRight: Radius.circular(999),
+        bottomLeft: Radius.circular(8),
+      )
+    ),
+    // Artists: glide green, squarer cut.
+    (Color(0xFF115C33), BorderRadius.all(Radius.circular(10))),
+    // Albums: beige, leaf corner top-left (dark ink by dominant rule).
+    (
+      Color(0xFFE5E1D6),
+      BorderRadius.only(
+        topLeft: Radius.circular(8),
+        topRight: Radius.circular(999),
+        bottomRight: Radius.circular(999),
+        bottomLeft: Radius.circular(999),
+      )
+    ),
+    // Playlists: deep-sea, soft asymmetric radii.
+    (
+      Color(0xFF052138),
+      BorderRadius.only(
+        topLeft: Radius.circular(20),
+        topRight: Radius.circular(10),
+        bottomRight: Radius.circular(20),
+        bottomLeft: Radius.circular(10),
+      )
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final (identity, radius) =
+        _identities[index.clamp(0, _identities.length - 1)];
+    final light = Theme.of(context).brightness == Brightness.light;
+    final darkIdentity = identity.computeLuminance() <= 0.35;
+    final selectedInk =
+        darkIdentity ? const Color(0xFFFAF9F5) : const Color(0xFF052138);
+    // Unselected ink: identity itself on the pale sea; on the dark
+    // sea the dark identities lighten to stay readable, beige stays.
+    final quietInk = light || !darkIdentity
+        ? (darkIdentity ? identity : const Color(0xFF052138))
+        : Color.lerp(identity, const Color(0xFFFAF9F5), 0.55)!;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: radius,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 38),
+            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 9),
+            decoration: BoxDecoration(
+              color: selected
+                  ? identity
+                  : identity.withValues(alpha: light ? 0.16 : 0.28),
+              borderRadius: radius,
+              border: Border.all(
+                color: selected ? identity : quietInk.withValues(alpha: 0.55),
+                width: 1.2,
+              ),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                color: selected ? selectedInk : quietInk,
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

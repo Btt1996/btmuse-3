@@ -105,6 +105,28 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   StreamSubscription<PlaybackEvent>? _eventSub;
   StreamSubscription<Duration>? _posSub;
   StreamSubscription<PlayerState>? _stateSub;
+  StreamSubscription<dynamic>? _interruptionSub;
+  StreamSubscription<dynamic>? _noisySub;
+
+  /// Crash audit 2026-12-25 (items 6/11): initialize() must be
+  /// idempotent. A second call used to stack duplicate session
+  /// listeners and a second 5s checkpoint timer that was never
+  /// cancelled — double DB writes forever.
+  bool _initialized = false;
+
+  /// Rapid-skip generation guard: every playTrackAtIndex bumps this;
+  /// a superseded call aborts after its next await instead of
+  /// starting the wrong file / emitting stale state / persisting
+  /// over the newer skip. Skipping 3-4 songs fast interleaved
+  /// several of these futures before (Ahmed: crash after 3-4 skips).
+  int _playGeneration = 0;
+
+  /// Position-tick emit throttle: native position callbacks arrive
+  /// ~2x/s; each used to emit a full PlaybackState (rebuilding every
+  /// playbackState listener + an audio_service native write).
+  DateTime? _lastTickEmitAt;
+  bool? _lastTickPlaying;
+  AudioProcessingState? _lastTickProcessing;
 
   final StreamController<Track?> _currentTrackController =
       StreamController<Track?>.broadcast();
@@ -150,6 +172,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       : _queueRepo = queueRepository ?? QueueRepository(LocalDatabase.instance);
 
   Future<void> initialize() async {
+    if (_initialized) return;
+    _initialized = true;
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());
     await IosAudioBridge.configureAudioSession();
@@ -166,7 +190,7 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
           }
           _nativePlaying = playing;
           _processingState = _processingStateFromNative(processingState);
-          _emitNativePlaybackState();
+          _emitTickPlaybackState();
 
           // S-3: crossfade fires whenever the user's crossfade setting is
           // on — it is no longer gated behind Smart Remix.
@@ -219,21 +243,26 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     // fix silently; if he chooses resume, add it here (and only here).
     // The `duck` branch only re-applies the effective volume when a
     // ducking interruption ends.
-    session.interruptionEventStream.listen((event) {
+    unawaited(_interruptionSub?.cancel() ?? Future<void>.value());
+    _interruptionSub = session.interruptionEventStream.listen((event) {
       if (event.begin) {
-        pause();
+        unawaited(pause());
       } else if (event.type == AudioInterruptionType.duck) {
         _applyEffectiveVolume(_audioSettings);
       }
     });
 
-    session.becomingNoisyEventStream.listen((_) {
-      pause();
+    unawaited(_noisySub?.cancel() ?? Future<void>.value());
+    _noisySub = session.becomingNoisyEventStream.listen((_) {
+      unawaited(pause());
     });
 
     await _restorePlaybackQueue();
 
-    _checkpointTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+    // 15s (was 5s): two DB writes per tick while playing was steady
+    // disk/CPU churn for a resume position nobody needs to 5s.
+    _checkpointTimer?.cancel();
+    _checkpointTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       final track = currentTrack;
       final isPlaying =
           _useNativeIosEngine ? _nativePlaying : _primaryPlayer.playing;
@@ -484,7 +513,26 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     }
   }
 
+  /// Position-tick emit, throttled: state changes emit immediately,
+  /// pure position updates at most every 500ms (progress UI does not
+  /// need more; each emit also writes through audio_service).
+  void _emitTickPlaybackState() {
+    final now = DateTime.now();
+    final stateChanged = _lastTickPlaying != _nativePlaying ||
+        _lastTickProcessing != _processingState;
+    final last = _lastTickEmitAt;
+    if (!stateChanged &&
+        last != null &&
+        now.difference(last) < const Duration(milliseconds: 500)) {
+      return;
+    }
+    _emitNativePlaybackState();
+  }
+
   void _emitNativePlaybackState() {
+    _lastTickEmitAt = DateTime.now();
+    _lastTickPlaying = _nativePlaying;
+    _lastTickProcessing = _processingState;
     playbackState.add(
       PlaybackState(
         controls: [
@@ -732,64 +780,96 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   Future<void> playTrackAtIndex(int index, {Set<int>? triedIndices}) async {
     if (index < 0 || index >= _trackQueue.length) return;
+    // Rapid-skip guard (items 6/11): only the newest call may start
+    // a file, emit state, or persist. Superseded calls abort quietly
+    // after their next await — before, interleaved skips could start
+    // the wrong file and stack native play calls + DB writes.
+    final generation = ++_playGeneration;
+    bool stale() => generation != _playGeneration;
     _currentIndex = index;
     _traversal.moveTo(index);
     final track = _trackQueue[index];
-    final file = File(track.localFilePath);
-    if (!await file.exists()) {
-      // C-4(a): a missing file never stalls the queue silently — report
-      // it and move on to the next playable track in traversal order.
-      _reportPlaybackError(
-        'Skipped "${track.title}": audio file is missing.',
-        code: 'missing_file',
-        track: track,
-      );
-      await _playNextPlayableAfter(triedIndices: triedIndices ?? {index});
-      return;
-    }
-
-    _currentTrackController.add(track);
-    mediaItem.add(_toMediaItem(track));
-
-    if (_useNativeIosEngine) {
-      _setProcessingState(AudioProcessingState.loading);
-      _emitNativePlaybackState();
-      await IosAudioBridge.setPlaybackSpeed(_audioSettings.playbackSpeed);
-      final res = await IosAudioBridge.playFile(
-        trackId: track.id,
-        filePath: track.localFilePath,
-      );
-      if (res == null) {
-        // C-4(b): the native side did not start playback (a null result
-        // is the bridge's failure signal). Do NOT claim "playing" — the
-        // UI would show playing over silence. Report and move on.
-        _nativePlaying = false;
-        _setProcessingState(AudioProcessingState.ready);
-        _emitNativePlaybackState();
+    try {
+      final file = File(track.localFilePath);
+      if (!await file.exists()) {
+        if (stale()) return;
+        // C-4(a): a missing file never stalls the queue silently — report
+        // it and move on to the next playable track in traversal order.
         _reportPlaybackError(
-          'Could not play "${track.title}".',
-          code: 'native_play_failed',
+          'Skipped "${track.title}": audio file is missing.',
+          code: 'missing_file',
           track: track,
         );
         await _playNextPlayableAfter(triedIndices: triedIndices ?? {index});
         return;
       }
-      _nativePosition = Duration.zero;
-      _nativeDuration = Duration(
-        milliseconds:
-            ((res.durationSeconds ?? track.durationSeconds.toDouble()) * 1000)
-                .round(),
+      if (stale()) return;
+
+      _currentTrackController.add(track);
+      mediaItem.add(_toMediaItem(track));
+
+      if (_useNativeIosEngine) {
+        _setProcessingState(AudioProcessingState.loading);
+        _emitNativePlaybackState();
+        await IosAudioBridge.setPlaybackSpeed(_audioSettings.playbackSpeed);
+        if (stale()) return;
+        final res = await IosAudioBridge.playFile(
+          trackId: track.id,
+          filePath: track.localFilePath,
+        );
+        if (stale()) return;
+        if (res == null) {
+          // C-4(b): the native side did not start playback (a null result
+          // is the bridge's failure signal). Do NOT claim "playing" — the
+          // UI would show playing over silence. Report and move on.
+          _nativePlaying = false;
+          _setProcessingState(AudioProcessingState.ready);
+          _emitNativePlaybackState();
+          _reportPlaybackError(
+            'Could not play "${track.title}".',
+            code: 'native_play_failed',
+            track: track,
+          );
+          await _playNextPlayableAfter(triedIndices: triedIndices ?? {index});
+          return;
+        }
+        _nativePosition = Duration.zero;
+        _nativeDuration = Duration(
+          milliseconds:
+              ((res.durationSeconds ?? track.durationSeconds.toDouble()) * 1000)
+                  .round(),
+        );
+        _nativePlaying = res.playing;
+        _setProcessingState(_processingStateFromNative(res.processingState));
+        _emitNativePlaybackState();
+      } else {
+        // Android: setAudioSource throws on a corrupt/unsupported file.
+        // Contained by the catch below (report + advance) instead of
+        // an uncaught async error from an unawaited skip tap.
+        await _primaryPlayer
+            .setAudioSource(AudioSource.file(track.localFilePath));
+        if (stale()) return;
+        await _primaryPlayer.setSpeed(_audioSettings.playbackSpeed);
+        _applyEffectiveVolume(_audioSettings);
+        await _primaryPlayer.play();
+        if (stale()) return;
+      }
+    } catch (e) {
+      if (stale()) return;
+      _reportPlaybackError(
+        'Could not play "${track.title}": $e',
+        code: 'play_failed',
+        track: track,
       );
-      _nativePlaying = res.playing;
-      _setProcessingState(_processingStateFromNative(res.processingState));
-      _emitNativePlaybackState();
-    } else {
-      await _primaryPlayer
-          .setAudioSource(AudioSource.file(track.localFilePath));
-      await _primaryPlayer.setSpeed(_audioSettings.playbackSpeed);
-      _applyEffectiveVolume(_audioSettings);
-      await _primaryPlayer.play();
+      final tried = triedIndices ?? {index};
+      if (tried.length < _trackQueue.length) {
+        await _playNextPlayableAfter(triedIndices: tried);
+      } else {
+        await _endQueue();
+      }
+      return;
     }
+    if (stale()) return;
 
     unawaited(_libraryRepo.recordPlayback(track.id));
     unawaited(_store.savePlaybackCheckpoint(track.id, 0));
@@ -804,6 +884,39 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
           : (_primaryPlayer.duration ??
               Duration(seconds: track.durationSeconds)),
     );
+  }
+
+  /// Item 5 (selected cover must change the player cover everywhere):
+  /// replace the queued copy of [updated] (same id) after a cover /
+  /// metadata save, and re-emit current track + media item + queue
+  /// when it is the loaded track, so player, mini-player, up-next
+  /// and lock screen all show the new artwork/title at once. Playback
+  /// itself is untouched.
+  void refreshTrackMetadata(Track updated) {
+    var changed = false;
+    for (var i = 0; i < _trackQueue.length; i++) {
+      if (_trackQueue[i].id == updated.id) {
+        _trackQueue[i] = updated;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    _publishQueue(persist: false);
+    final current = currentTrack;
+    if (current != null && current.id == updated.id) {
+      _currentTrackController.add(updated);
+      mediaItem.add(_toMediaItem(updated));
+      unawaited(IosAudioBridge.updateNowPlayingNative(
+        track: updated,
+        isPlaying:
+            _useNativeIosEngine ? _nativePlaying : _primaryPlayer.playing,
+        position: Duration(milliseconds: _currentPositionMs()),
+        duration: _useNativeIosEngine
+            ? _nativeDuration
+            : (_primaryPlayer.duration ??
+                Duration(seconds: updated.durationSeconds)),
+      ));
+    }
   }
 
   /// Advances to the next playable track in traversal order after the
@@ -852,6 +965,10 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     if (nextIdx == null) return;
 
     final nextTrack = _trackQueue[nextIdx];
+    // A user skip during the crossfade awaits must win: if the play
+    // generation moved, this fade is stale and must not overwrite
+    // _currentIndex with its own target (items 6/11 race).
+    final generation = _playGeneration;
     if (!await File(nextTrack.localFilePath).exists()) {
       // Report it and let the normal completion path advance past it;
       // starting a crossfade into a missing file would fail natively.
@@ -876,6 +993,10 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
           filePath: nextTrack.localFilePath,
           durationSeconds: _audioSettings.crossfadeSeconds,
         );
+        if (generation != _playGeneration) {
+          _isCrossfading = false;
+          return;
+        }
         if (nextDur == null) {
           // The native crossfade failed: do not advance — the normal
           // completion path will move on, and the failure is reported.
@@ -918,6 +1039,10 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       final incoming = _crossfadePlayer;
 
       await incoming.setAudioSource(AudioSource.file(nextTrack.localFilePath));
+      if (generation != _playGeneration) {
+        await incoming.stop();
+        return;
+      }
       await incoming.setVolume(0.0);
       await incoming.setSpeed(_audioSettings.playbackSpeed);
       await incoming.play();
@@ -1199,6 +1324,18 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     }
   }
 
+  /// Item 12: swipe the player bar out = stop music, bar goes away.
+  Future<void> stopAndClear() async {
+    try {
+      await _primaryPlayer.pause();
+    } catch (_) {}
+    try {
+      await _crossfadePlayer.pause();
+    } catch (_) {}
+    await _endQueue();
+    _currentTrackController.add(null);
+  }
+
   @override
   Future<void> stop() async {
     _earphoneClicks?.cancel();
@@ -1362,6 +1499,8 @@ class BttAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     await _eventSub?.cancel();
     await _posSub?.cancel();
     await _stateSub?.cancel();
+    await _interruptionSub?.cancel();
+    await _noisySub?.cancel();
     await _currentTrackController.close();
     await _settingsController.close();
     await _queueController.close();

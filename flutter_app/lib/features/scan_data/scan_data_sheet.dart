@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers/app_providers.dart';
+import '../../app/sea/cover_colour.dart';
 import '../../app/sharbon/sharbon_signals.dart';
 import '../../app/theme/btt_theme.dart';
 import '../../app/widgets/bt_sea_widgets.dart';
@@ -112,7 +115,7 @@ class _ScanDataSheetState extends ConsumerState<ScanDataSheet> {
               ScanOutcome.sourceError => 'error',
             };
           });
-          if (_state == 'done') ref.invalidate(libraryTracksProvider);
+          if (_state == 'done') _propagateSavedCover(r);
         } catch (e) {
           if (!mounted) return;
           setState(() {
@@ -122,14 +125,40 @@ class _ScanDataSheetState extends ConsumerState<ScanDataSheet> {
         }
       });
 
+  /// Item 5: a saved cover must change the player cover EVERYWHERE,
+  /// not just the library list. The artwork path is versioned on
+  /// save (scan_data_service), so: refresh the handler's queued
+  /// track (player/mini/up-next/lock screen re-emit), drop the
+  /// cached sea colour for the track, evict the old file image, and
+  /// reload the library.
+  void _propagateSavedCover(ScanResult r) {
+    final updated = r.track;
+    if (updated != null) {
+      final oldPath = widget.track.artworkPath;
+      CoverColourCache.instance.invalidateTrack(updated.id);
+      if (oldPath != null &&
+          oldPath.isNotEmpty &&
+          oldPath != updated.artworkPath) {
+        FileImage(File(oldPath)).evict().ignore();
+      }
+      try {
+        ref.read(audioHandlerProvider).refreshTrackMetadata(updated);
+      } catch (_) {
+        // No handler in scope (tests): library reload still applies.
+      }
+    }
+    ref.invalidate(libraryTracksProvider);
+  }
+
   void _showDone(ScanResult r) {
+    if (!mounted) return;
     setState(() {
       _state = 'done';
       _message = r.message ?? 'Done.';
       if (r.candidate != null) _doneCandidate = r.candidate;
       if (r.track != null) _track = r.track!;
     });
-    ref.invalidate(libraryTracksProvider);
+    _propagateSavedCover(r);
   }
 
   void _showError(String prefix, Object e) {
@@ -204,6 +233,7 @@ class _ScanDataSheetState extends ConsumerState<ScanDataSheet> {
       });
 
   void _enterManually({CoverCandidate? from}) {
+    if (!mounted) return;
     if (from != null) {
       _titleCtrl.text = from.title.isEmpty ? _track.title : from.title;
       _artistCtrl.text = from.artist.isEmpty ? _track.artist : from.artist;
@@ -309,6 +339,11 @@ class _ScanDataSheetState extends ConsumerState<ScanDataSheet> {
                                 width: 96,
                                 height: 96,
                                 fit: BoxFit.cover,
+                                // Decode at display size: six
+                                // candidates at full 1200px was
+                                // ~34 MB of bitmaps (items 6/11).
+                                cacheWidth: 288,
+                                cacheHeight: 288,
                                 errorBuilder: (_, __, ___) => Container(
                                     width: 96,
                                     height: 96,

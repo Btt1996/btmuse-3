@@ -108,6 +108,44 @@ const int _bytesSaveCapBytes = 128 * 1024 * 1024;
 /// that is not an archive is not a backup we can read as text.
 const int _legacyJsonCapBytes = 64 * 1024 * 1024;
 
+/// What a picked restore file actually is, judged by its first
+/// bytes — never by name/extension (item 2: .btmu and JSON both
+/// accepted, no renaming, iOS must not grey the file out).
+enum BackupFileKind { encrypted, archive, json, unknown }
+
+/// Sniff [head] (first ~512 bytes): encrypted .btmu magic, ZIP
+/// archive (.btmu song backup), or JSON text (older library backup,
+/// optional UTF-8 BOM / leading whitespace, then `{` or `[`).
+BackupFileKind sniffBackupKind(List<int> head) {
+  if (head.isEmpty) return BackupFileKind.unknown;
+  if (BtmuEncryption.isEncrypted(head)) return BackupFileKind.encrypted;
+  if (head.length >= 4 &&
+      head[0] == 0x50 && // P
+      head[1] == 0x4B && // K
+      (head[2] == 0x03 || head[2] == 0x05 || head[2] == 0x07)) {
+    return BackupFileKind.archive;
+  }
+  var i = 0;
+  // UTF-8 BOM.
+  if (head.length >= 3 &&
+      head[0] == 0xEF &&
+      head[1] == 0xBB &&
+      head[2] == 0xBF) {
+    i = 3;
+  }
+  while (i < head.length &&
+      (head[i] == 0x20 ||
+          head[i] == 0x09 ||
+          head[i] == 0x0A ||
+          head[i] == 0x0D)) {
+    i++;
+  }
+  if (i < head.length && (head[i] == 0x7B || head[i] == 0x5B)) {
+    return BackupFileKind.json;
+  }
+  return BackupFileKind.unknown;
+}
+
 const _lastBackupAtKey = 'btmu_last_backup_at_ms';
 const _lastBackupBytesKey = 'btmu_last_backup_bytes';
 const _lastBackupSongsKey = 'btmu_last_backup_song_count';
@@ -372,8 +410,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                   ),
                 ),
                 if (problem != null)
-                  Text(problem!,
-                      style: TextStyle(color: BttColors.danger)),
+                  Text(problem!, style: TextStyle(color: BttColors.danger)),
               ],
             ),
           ),
@@ -503,12 +540,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       if (code != null) {
         if (sizeBytes > _bytesSaveCapBytes) {
           if (mounted) {
-            setState(() => _error =
-                'This backup is ${formatBackupBytes(sizeBytes)} — too '
-                'large to encrypt in memory in this build '
-                '(limit ${formatBackupBytes(_bytesSaveCapBytes)}). '
-                'Nothing was saved. Save it plain, or wait for '
-                'streaming encryption.');
+            setState(() =>
+                _error = 'This backup is ${formatBackupBytes(sizeBytes)} — too '
+                    'large to encrypt in memory in this build '
+                    '(limit ${formatBackupBytes(_bytesSaveCapBytes)}). '
+                    'Nothing was saved. Save it plain, or wait for '
+                    'streaming encryption.');
           }
           return;
         }
@@ -524,8 +561,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           recoverySecret: recoverySecret,
         );
         final docs = await getApplicationDocumentsDirectory();
-        final encFile =
-            File(p.join(docs.path, '.btmu-export-enc-$fileName'));
+        final encFile = File(p.join(docs.path, '.btmu-export-enc-$fileName'));
         await encFile.writeAsBytes(encrypted, flush: true);
         // Plaintext archive never survives encryption.
         try {
@@ -674,9 +710,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 key: const Key('backup-unlock-code'),
                 controller: controller,
                 obscureText: !useRecovery,
-                keyboardType: useRecovery
-                    ? TextInputType.text
-                    : TextInputType.number,
+                keyboardType:
+                    useRecovery ? TextInputType.text : TextInputType.number,
                 decoration: InputDecoration(
                   labelText: useRecovery ? 'Recovery code' : 'Code',
                   border: const OutlineInputBorder(),
@@ -738,10 +773,13 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     });
     try {
       final result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        // `.btmu` is the one-file backup; `.json` stays accepted so
-        // older metadata-only backups still import.
-        allowedExtensions: const ['btmu', 'json'],
+        // Item 2 (Ahmed): accept .btmu AND JSON, inspect the file
+        // itself, no renaming. FileType.custom with an unknown
+        // extension greys .btmu out on iOS (no registered UTI), so
+        // pick ANY file and sniff the content in Dart below:
+        // encrypted magic / ZIP archive / JSON text. A wrong file
+        // gets a clear error, never a crash.
+        type: FileType.any,
         allowMultiple: false,
         // Never load the archive into memory — path only.
         withData: false,
@@ -755,11 +793,28 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         );
       }
       var file = File(path);
+      if (!await file.exists() || await file.length() == 0) {
+        throw const BackupError(
+          'That file is empty or could not be opened. Pick your '
+          '.btmu backup (or an older .json library backup) again.',
+        );
+      }
+      // Item 2: sniff the content itself — the name/extension is
+      // never trusted and never needs renaming. Encrypted magic,
+      // ZIP (PK) archive, or JSON text are the only accepted kinds.
+      final head = await file
+          .openRead(0, 512)
+          .fold<List<int>>(<int>[], (a, b) => a..addAll(b));
+      final kind = sniffBackupKind(head);
+      if (kind == BackupFileKind.unknown) {
+        throw const BackupError(
+          'That is not a Btmus backup. Pick a .btmu backup file or '
+          'an older .json library backup — the file itself is '
+          'checked, so it does not need renaming.',
+        );
+      }
       // Item 20: encrypted .btmu — unlock first, decrypt to a temp
       // copy, then the normal archive preview/restore path runs.
-      final head = await file
-          .openRead(0, 8)
-          .fold<List<int>>(<int>[], (a, b) => a..addAll(b));
       if (BtmuEncryption.isEncrypted(head)) {
         if (await file.length() > _bytesSaveCapBytes) {
           throw BackupError(
@@ -805,14 +860,21 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           _pendingArchive = file;
         });
       } else {
-        // Legacy metadata-only backup: read as text, size-capped.
+        // Legacy metadata-only JSON backup: read as text, size-capped.
         if (await file.length() > _legacyJsonCapBytes) {
           throw const BackupError(
-            'That file is not a Btmus song backup, and it is too large '
-            'to be an older library file.',
+            'That JSON file is too large to be an older Btmus '
+            'library backup.',
           );
         }
-        final json = utf8.decode(await file.readAsBytes());
+        final String json;
+        try {
+          json = utf8.decode(await file.readAsBytes());
+        } on FormatException {
+          throw const BackupError(
+            'That file is not readable as a Btmus JSON backup.',
+          );
+        }
         final preview = await (await _legacyService()).importPreview(json);
         if (!mounted) return;
         setState(() {

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
@@ -78,6 +79,60 @@ class ScanDataService {
   final CoverSearchService _search;
   final Future<Directory> Function() _artworkDir;
 
+  /// Crash audit 2026-12-25 (item 6): cover/metadata saves are
+  /// serialized process-wide. Two overlapping saves (double-tap,
+  /// scan-all + manual save) each held whole song files in RAM and
+  /// raced writes to the same file — a jetsam/crash recipe. One at
+  /// a time, queued in tap order.
+  static Future<void> _saveChain = Future<void>.value();
+
+  static Future<T> _serialized<T>(Future<T> Function() work) {
+    final result = _saveChain.then((_) => work());
+    // Keep the chain alive past failures without swallowing the
+    // caller's own error.
+    _saveChain = result.then((_) {}, onError: (_) {});
+    return result;
+  }
+
+  /// TagWriter rebuilds the whole song file in memory (~3x file
+  /// size across original/updated/readback) synchronously. Run it in
+  /// a background isolate so the UI isolate never stalls (watchdog)
+  /// and the copies die with the isolate. Only sendable values
+  /// cross (paths/strings/bytes).
+  static Future<TagEmbedResult> _embedCoverOffThread({
+    required String path,
+    required String format,
+    required Uint8List image,
+    required String mimeType,
+  }) =>
+      Isolate.run(() => TagWriter.embedCover(
+            file: File(path),
+            format: format,
+            image: image,
+            mimeType: mimeType,
+          ));
+
+  static Future<TagSaveResult> _writeMetadataOffThread({
+    required String path,
+    required String format,
+    required String title,
+    required String artist,
+    required String album,
+    required String genre,
+    Uint8List? cover,
+    String? coverMimeType,
+  }) =>
+      Isolate.run(() => TagWriter.writeMetadata(
+            file: File(path),
+            format: format,
+            title: title,
+            artist: artist,
+            album: album,
+            genre: genre,
+            cover: cover,
+            coverMimeType: coverMimeType,
+          ));
+
   static Future<Directory> _defaultArtworkDir() async {
     final docs = await getApplicationDocumentsDirectory();
     final dir = Directory(p.join(docs.path, 'artwork'));
@@ -126,28 +181,71 @@ class ScanDataService {
     return file;
   }
 
+  /// Item 5 root cause: the cache file used to be overwritten at the
+  /// SAME path (`<trackId>.jpg`) on every cover save. Flutter's
+  /// image cache keys FileImage by path, and CoverColourCache keys
+  /// by trackId+path, so player/mini/library/sea all kept showing
+  /// the OLD cover. Now every save writes a NEW versioned path
+  /// (atomic temp+rename), the DB row points at it, and every cache
+  /// key changes — the selected cover appears everywhere. The
+  /// previous cached file is deleted best-effort after the DB
+  /// update (see [_deleteStaleArtwork]).
   Future<String> _cacheArtwork(
       Track track, List<int> bytes, String mimeType) async {
     final dir = await _artworkDir();
     final ext = mimeType.contains('png') ? 'png' : 'jpg';
-    final cache = File(p.join(dir.path, '${track.id}.$ext'));
-    await cache.writeAsBytes(bytes, flush: true);
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    final cache = File(p.join(dir.path, '${track.id}_$stamp.$ext'));
+    final temp = File('${cache.path}.tmp');
+    try {
+      await temp.writeAsBytes(bytes, flush: true);
+      await temp.rename(cache.path);
+    } catch (_) {
+      try {
+        if (await temp.exists()) await temp.delete();
+      } catch (_) {}
+      rethrow;
+    }
     return cache.path;
+  }
+
+  /// Best-effort removal of the previous cached cover after a save
+  /// replaced it. Only files inside the artwork cache dir are
+  /// touched; a failure just leaves an orphan, never fails the save.
+  Future<void> _deleteStaleArtwork(String? oldPath, String newPath) async {
+    if (oldPath == null || oldPath.isEmpty || oldPath == newPath) return;
+    try {
+      final dir = await _artworkDir();
+      if (!p.isWithin(dir.path, oldPath)) return;
+      final old = File(oldPath);
+      if (await old.exists()) await old.delete();
+    } catch (_) {}
   }
 
   /// Cover only — title/artist/album/genre are NOT overwritten.
   /// The candidate rides along in the result so the user can still
   /// choose to save the scanned data afterwards.
-  Future<ScanResult> applyCandidate(Track track, CoverCandidate c) async {
+  Future<ScanResult> applyCandidate(Track track, CoverCandidate c) =>
+      _serialized(() => _applyCandidate(track, c));
+
+  Future<ScanResult> _applyCandidate(Track track, CoverCandidate c) async {
     final file = await _songFile(track);
     final img = await _search.downloadCover(c);
-    final result = await TagWriter.embedCover(
-      file: file,
-      format: track.format,
-      image: img.bytes,
-      mimeType: img.mimeType,
-    );
+    // Cache first (atomic, versioned): if embedding then fails, the
+    // orphan cache file is removed and nothing has changed.
     final artworkPath = await _cacheArtwork(track, img.bytes, img.mimeType);
+    final TagEmbedResult result;
+    try {
+      result = await _embedCoverOffThread(
+        path: file.path,
+        format: track.format,
+        image: img.bytes,
+        mimeType: img.mimeType,
+      );
+    } catch (_) {
+      await _deleteStaleArtwork(artworkPath, '');
+      rethrow;
+    }
     final hash = await Sha256Helper.hashFile(file);
     final size = await file.length();
     await library.updateTrackAfterArtworkEmbed(
@@ -156,6 +254,7 @@ class ScanDataService {
       fileSizeBytes: size,
       artworkPath: artworkPath,
     );
+    await _deleteStaleArtwork(track.artworkPath, artworkPath);
     return ScanResult(
       result == TagEmbedResult.embedded
           ? ScanOutcome.embedded
@@ -189,6 +288,25 @@ class ScanDataService {
     String? genre,
     CoverCandidate? candidate,
     bool downloadCandidateCover = true,
+  }) =>
+      _serialized(() => _saveMetadata(
+            track,
+            title: title,
+            artist: artist,
+            album: album,
+            genre: genre,
+            candidate: candidate,
+            downloadCandidateCover: downloadCandidateCover,
+          ));
+
+  Future<ScanResult> _saveMetadata(
+    Track track, {
+    required String title,
+    required String artist,
+    required String album,
+    String? genre,
+    CoverCandidate? candidate,
+    bool downloadCandidateCover = true,
   }) async {
     final cleanTitle = title.trim();
     if (cleanTitle.isEmpty) {
@@ -209,20 +327,29 @@ class ScanDataService {
       cover = (bytes: img.bytes, mimeType: img.mimeType);
     }
 
-    final saved = await TagWriter.writeMetadata(
-      file: file,
-      format: track.format,
-      title: cleanTitle,
-      artist: cleanArtist,
-      album: cleanAlbum,
-      genre: cleanGenre ?? '',
-      cover: cover?.bytes,
-      coverMimeType: cover?.mimeType,
-    );
-
+    // Cache the cover first (versioned, atomic); removed again if
+    // the tag write fails, so a failed save changes nothing.
     String? artworkPath;
     if (cover != null) {
       artworkPath = await _cacheArtwork(track, cover.bytes, cover.mimeType);
+    }
+    final TagSaveResult saved;
+    try {
+      saved = await _writeMetadataOffThread(
+        path: file.path,
+        format: track.format,
+        title: cleanTitle,
+        artist: cleanArtist,
+        album: cleanAlbum,
+        genre: cleanGenre ?? '',
+        cover: cover?.bytes,
+        coverMimeType: cover?.mimeType,
+      );
+    } catch (_) {
+      if (artworkPath != null) {
+        await _deleteStaleArtwork(artworkPath, '');
+      }
+      rethrow;
     }
     final hash = await Sha256Helper.hashFile(file);
     final size = await file.length();
@@ -236,6 +363,9 @@ class ScanDataService {
       fileSizeBytes: size,
       artworkPath: artworkPath,
     );
+    if (artworkPath != null) {
+      await _deleteStaleArtwork(track.artworkPath, artworkPath);
+    }
     final updated = Track(
       id: track.id,
       title: cleanTitle,

@@ -13,6 +13,10 @@ on:
       - '.github/workflows/flutter-ios-ipa.yml'
   workflow_dispatch:
 
+concurrency:
+  group: btmus-ios-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   cleanup-artifacts:
     name: Delete old Actions artifacts (Ahmed authorised 2026-12-25)
@@ -34,49 +38,60 @@ jobs:
           echo "Remaining artifacts:"
           gh api "repos/${{ github.repository }}/actions/artifacts?per_page=100" --jq '.total_count'
 
-  analyze-test-and-ipa:
-    needs: cleanup-artifacts
-    name: Analyze, Test & Build iOS IPA (com.ahmed.btmu)
-    runs-on: macos-latest
-
+  analyze-test:
+    name: Analyze & Test (ubuntu, fail fast)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: flutter_app
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Set up Flutter SDK
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
-
-      - name: Verify Bundle Identifier
-        run: |
-          grep -q "PRODUCT_BUNDLE_IDENTIFIER = com.ahmed.btmu;" ios/Runner.xcodeproj/project.pbxproj
-
       - name: Install Dart dependencies
         run: |
           rm -f ios/Flutter/Generated.xcconfig .flutter-plugins-dependencies
           flutter pub get
-
       - name: Run Dart static analyzer
         run: flutter analyze --no-fatal-infos
-
       - name: Run Flutter unit tests
         run: flutter test
 
+  build-ipa:
+    needs: [cleanup-artifacts, analyze-test]
+    name: Build iOS IPA (com.ahmed.btmu)
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: flutter_app
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Flutter SDK
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Verify Bundle Identifier
+        run: |
+          grep -q "PRODUCT_BUNDLE_IDENTIFIER = com.ahmed.btmu;" ios/Runner.xcodeproj/project.pbxproj
+      - name: Install Dart dependencies
+        run: |
+          rm -f ios/Flutter/Generated.xcconfig .flutter-plugins-dependencies
+          flutter pub get
       - name: Install CocoaPods dependencies
         run: |
           cd ios
           pod install --repo-update
-
       - name: Generate Xcode project config (no build)
         run: |
           flutter build ios --release --config-only --no-codesign
-
       - name: Build Unsigned Release Runner.app (xcodebuild, no signing)
         run: |
           xcodebuild -workspace ios/Runner.xcworkspace \
@@ -91,14 +106,12 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             CODE_SIGN_STYLE=Manual \
             DEVELOPMENT_TEAM=""
-
       - name: Package Unsigned Payload IPA
         run: |
           mkdir -p build/ios/unsigned_ipa/Payload
           cp -r build/ios/iphoneos/Runner.app build/ios/unsigned_ipa/Payload/
           cd build/ios/unsigned_ipa
           zip -r ../btmu-4.2.0-unsigned.ipa Payload
-
       - name: Verify Unsigned IPA Artifact
         run: |
           IPA_PATH="build/ios/btmu-4.2.0-unsigned.ipa"
@@ -115,7 +128,6 @@ jobs:
           test "$BUNDLE_ID" = "com.ahmed.btmu" || { echo "Bundle id mismatch: $BUNDLE_ID"; exit 1; }
           unzip -l "$IPA_PATH" | grep -q "Payload/Runner.app" || { echo "IPA has no Payload/Runner.app"; exit 1; }
           echo "Unsigned IPA verified: $IPA_PATH ($BUNDLE_ID, arm64, iOS platform)"
-
       - name: Upload Unsigned IPA Artifact
         uses: actions/upload-artifact@v4
         with:

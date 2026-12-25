@@ -88,9 +88,8 @@ class CoverRgb {
     final double lightness = (maxC + minC) / 2;
     final double delta = maxC - minC;
     if (delta == 0) return CoverHsl(0, 0, lightness);
-    final double saturation = lightness > 0.5
-        ? delta / (2 - maxC - minC)
-        : delta / (maxC + minC);
+    final double saturation =
+        lightness > 0.5 ? delta / (2 - maxC - minC) : delta / (maxC + minC);
     double hue;
     if (maxC == rf) {
       hue = 60 * (((gf - bf) / delta) % 6);
@@ -293,8 +292,8 @@ class CoverSeaFamily {
       double hlLight = (light + 0.15).clamp(0.30, 0.44);
       final double hlSat = (sat * 0.85).clamp(0.24, 0.55);
       CoverRgb highlight = CoverHsl(hue, hlSat, hlLight).toRgb();
-      while (highlight.contrastAgainst(CoverRgb.ivory) < 3.0 &&
-          hlLight > 0.20) {
+      while (
+          highlight.contrastAgainst(CoverRgb.ivory) < 3.0 && hlLight > 0.20) {
         hlLight -= 0.02;
         highlight = CoverHsl(hue, hlSat, hlLight).toRgb();
       }
@@ -313,8 +312,7 @@ class CoverSeaFamily {
     int steps = 0;
     while (base.contrastAgainst(CoverRgb.deepInk) < 4.5 && steps < 10) {
       light += 0.02;
-      base =
-          CoverHsl(hue, sat, light).toRgb().mix(CoverRgb.warmNeutral, 0.22);
+      base = CoverHsl(hue, sat, light).toRgb().mix(CoverRgb.warmNeutral, 0.22);
       steps++;
     }
     final CoverRgb deep = CoverHsl(
@@ -378,11 +376,19 @@ File? localArtworkFile({String? artworkPath, String? artworkUrl}) {
 /// Decode [file] downscaled and return its dominant colour, or null
 /// when the file is missing/unreadable/not an image. Async, once per
 /// track change; the 32px decode keeps it off the frame path.
+/// Hard ceiling on artwork bytes read for colour extraction. Scan
+/// covers are capped at 500 KB (cover_sources.dart); an extracted
+/// embedded cover can be larger, but anything past this is not worth
+/// holding in RAM just to tint a background (crash audit 2026-12-25:
+/// readAsBytes on an unbounded file was a jetsam risk per skip).
+const int coverColourMaxBytes = 8 * 1024 * 1024;
+
 Future<CoverRgb?> extractDominantColour(File file) async {
   ui.Codec? codec;
   ui.Image? image;
   try {
-    if (!await file.exists()) return null;
+    final int length = await file.length();
+    if (length <= 0 || length > coverColourMaxBytes) return null;
     final Uint8List bytes = await file.readAsBytes();
     if (bytes.isEmpty) return null;
     codec = await ui.instantiateImageCodec(
@@ -417,8 +423,7 @@ class CoverColourCache {
   static final CoverColourCache instance = CoverColourCache();
 
   final int capacity;
-  final Map<String, Future<CoverRgb?>> _entries =
-      <String, Future<CoverRgb?>>{};
+  final Map<String, Future<CoverRgb?>> _entries = <String, Future<CoverRgb?>>{};
 
   static String keyFor({
     required String trackId,
@@ -451,6 +456,14 @@ class CoverColourCache {
       _entries.remove(_entries.keys.first);
     }
     return future;
+  }
+
+  /// Drop every cached colour for [trackId]. Called when a new cover
+  /// is saved for a track (item 5): the artwork path is versioned on
+  /// save, but a same-path overwrite from any other path must not
+  /// leave the sea tinted by the old cover.
+  void invalidateTrack(String trackId) {
+    _entries.removeWhere((key, _) => key.startsWith('$trackId|'));
   }
 
   void clear() => _entries.clear();

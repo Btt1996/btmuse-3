@@ -20,8 +20,10 @@
 // BackdropFilter, nothing per-row beyond implicit animations that
 // only run while pressed/hovered — list scrolling cost is unchanged,
 // and every control sits in its own RepaintBoundary. Hit targets are
-// 44px+ even when the visible shape is smaller. Labels are Inter;
+// 44px+ even when the visible shape is smaller. Labels are Plus Jakarta Sans (Ahmed 2026-12-25);
 // big Instrument Serif titles live on the screens, never in buttons.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:btmu/app/theme/bt_flow_tokens.dart';
 
@@ -158,6 +160,36 @@ class _BtFlowSurface extends StatefulWidget {
 
 class _BtFlowSurfaceState extends State<_BtFlowSurface>
     with _FlowPress<_BtFlowSurface> {
+  // Ahmed 2026-12-25 dominant-section rule: whole-label ink flips
+  // only when the sweeping colour actually takes most of the button,
+  // never immediately on press, never split per letter.
+  bool _sweepDominant = false;
+  Timer? _dominanceTimer;
+
+  @override
+  void dispose() {
+    _dominanceTimer?.cancel();
+    super.dispose();
+  }
+
+  void _syncDominance(bool active, bool reduceMotion) {
+    if (reduceMotion) {
+      _sweepDominant = active;
+      return;
+    }
+    if (active && !_sweepDominant && _dominanceTimer == null) {
+      _dominanceTimer = Timer(const Duration(milliseconds: 210), () {
+        _dominanceTimer = null;
+        if (mounted && pressed) setState(() => _sweepDominant = true);
+      });
+    } else if (!active && _sweepDominant && _dominanceTimer == null) {
+      _dominanceTimer = Timer(const Duration(milliseconds: 160), () {
+        _dominanceTimer = null;
+        if (mounted && !pressed) setState(() => _sweepDominant = false);
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final enabled = widget.onPressed != null;
@@ -174,7 +206,8 @@ class _BtFlowSurfaceState extends State<_BtFlowSurface>
         : hovering
             ? const Alignment(0.35, 1.02)
             : const Alignment(0.45, 1.85);
-    final ink = active ? widget.pressedInk : widget.restInk;
+    _syncDominance(active, reduceMotion);
+    final ink = _sweepDominant ? widget.pressedInk : widget.restInk;
 
     Widget surface = AnimatedContainer(
       duration: duration,
@@ -384,7 +417,7 @@ Widget _pillContent({
           textAlign: TextAlign.center,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontFamily: 'Inter',
+            fontFamily: 'PlusJakartaSans',
             fontSize: compact ? 13 : 14.5,
             fontWeight: FontWeight.w700,
             color: ink,
@@ -742,7 +775,7 @@ class BtFlowSelectButton extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontFamily: 'Inter',
+                fontFamily: 'PlusJakartaSans',
                 fontSize: compact ? 13 : 14.5,
                 fontWeight: FontWeight.w700,
                 color: ink,
@@ -755,7 +788,7 @@ class BtFlowSelectButton extends StatelessWidget {
               value!,
               maxLines: 1,
               style: TextStyle(
-                fontFamily: 'Inter',
+                fontFamily: 'PlusJakartaSans',
                 fontSize: compact ? 13 : 14,
                 fontWeight: FontWeight.w600,
                 color: ink.withValues(alpha: 0.72),
@@ -1201,7 +1234,7 @@ class BtFlowToggle extends StatelessWidget {
       trackColor: WidgetStateProperty.resolveWith(
         (states) => states.contains(WidgetState.selected)
             ? palette.toggleOnTrack
-            : palette.toggleOffTrack,
+            : BtFlowColors.crimson,
       ),
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
       overlayColor: WidgetStatePropertyAll(
@@ -1283,7 +1316,7 @@ class _BtFlowMenuButtonState<T> extends State<BtFlowMenuButton<T>>
                   Text(
                     item.label,
                     style: TextStyle(
-                      fontFamily: 'Inter',
+                      fontFamily: 'PlusJakartaSans',
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
                       color: palette.ink,

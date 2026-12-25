@@ -35,7 +35,12 @@ class UserNameNotifier extends StateNotifier<UserNameState> {
     final name = _clean(raw);
     if (name == null) return;
     state = UserNameState(loaded: true, name: name);
-    await (await SharedPreferences.getInstance()).setString(key, name);
+    try {
+      await (await SharedPreferences.getInstance()).setString(key, name);
+    } catch (_) {
+      // The name still applies for this session; a prefs failure
+      // must never trap the user on the onboarding card.
+    }
   }
 
   static String? _clean(String? raw) {
@@ -45,9 +50,8 @@ class UserNameNotifier extends StateNotifier<UserNameState> {
   }
 }
 
-final userNameProvider =
-    StateNotifierProvider<UserNameNotifier, UserNameState>(
-        (_) => UserNameNotifier());
+final userNameProvider = StateNotifierProvider<UserNameNotifier, UserNameState>(
+    (_) => UserNameNotifier());
 
 /// First-use overlay: one question, one field, saved for later.
 /// Sits above the app (below nothing interactive) until a name is
@@ -76,7 +80,12 @@ class _FirstUseNameOverlayState extends ConsumerState<FirstUseNameOverlay> {
   }
 
   Future<void> _save() async {
+    // Item 4 (Ahmed: button broken, only keyboard Enter worked).
+    // The button is now ALWAYS enabled and validates here, so a
+    // missed onChanged rebuild (dictation, autofill, paste) can
+    // never leave a dead-looking button over a filled field.
     if (_controller.text.trim().isEmpty) return;
+    FocusScope.of(context).unfocus();
     await ref.read(userNameProvider.notifier).save(_controller.text);
   }
 
@@ -90,97 +99,106 @@ class _FirstUseNameOverlayState extends ConsumerState<FirstUseNameOverlay> {
         type: MaterialType.transparency,
         child: Container(
           color: const Color(0xB30A0A09),
-          padding: EdgeInsets.fromLTRB(22, 120, 22, 28 + bottom),
+          // Item 4: the card is scrollable and bottom-anchored above
+          // the keyboard inset, so the save button can never sit
+          // hidden under the keyboard (only Enter worked then).
+          padding: EdgeInsets.fromLTRB(22, 24, 22, 28 + bottom),
           child: Align(
             alignment: Alignment.bottomCenter,
-            child: Container(
-              key: const ValueKey('first-use-name-card'),
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(24, 26, 24, 22),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [Color(0xF2141413), Color(0xD9141413)],
+            child: SingleChildScrollView(
+              reverse: true,
+              child: Container(
+                key: const ValueKey('first-use-name-card'),
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(24, 26, 24, 22),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xF2141413), Color(0xD9141413)],
+                  ),
+                  borderRadius: BorderRadius.circular(36),
+                  border: Border.all(color: const Color(0x2EFAF9F5)),
                 ),
-                borderRadius: BorderRadius.circular(36),
-                border: Border.all(color: const Color(0x2EFAF9F5)),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Hello,',
-                      style: TextStyle(
-                          fontFamily: 'InstrumentSerif',
-                          color: Color(0xFFFAF9F5),
-                          fontSize: 40,
-                          height: 1.05)),
-                  const Text("what's your name?",
-                      style: TextStyle(
-                          fontFamily: 'InstrumentSerif',
-                          color: Color(0xFFFAF9F5),
-                          fontSize: 40,
-                          height: 1.05)),
-                  const SizedBox(height: 10),
-                  const Text(
-                      'Btmus will greet you by it. Saved on this device only — change it any time in Settings.',
-                      style: TextStyle(
-                          fontFamily: 'Inter',
-                          color: Color(0xA8FAF9F5),
-                          fontSize: 14,
-                          height: 1.4)),
-                  const SizedBox(height: 18),
-                  TextField(
-                    key: const ValueKey('first-use-name-field'),
-                    controller: _controller,
-                    autofocus: true,
-                    textCapitalization: TextCapitalization.words,
-                    textInputAction: TextInputAction.done,
-                    maxLength: 40,
-                    onSubmitted: (_) => _save(),
-                    onChanged: (_) => setState(() {}),
-                    style: const TextStyle(
-                        fontFamily: 'Inter',
-                        color: Color(0xFFFAF9F5),
-                        fontSize: 18),
-                    decoration: InputDecoration(
-                      hintText: 'Your name',
-                      hintStyle: const TextStyle(
-                          fontFamily: 'Inter', color: Color(0x66FAF9F5)),
-                      counterText: '',
-                      filled: true,
-                      fillColor: const Color(0x1AFAF9F5),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(18),
-                        borderSide: BorderSide.none,
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 18, vertical: 16),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 52,
-                    child: FilledButton(
-                      key: const ValueKey('first-use-name-save'),
-                      onPressed:
-                          _controller.text.trim().isEmpty ? null : _save,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFFD51240),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(999)),
-                        textStyle: const TextStyle(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Hello,',
+                        style: TextStyle(
+                            fontFamily: 'InstrumentSerif',
+                            color: Color(0xFFFAF9F5),
+                            fontSize: 40,
+                            height: 1.05)),
+                    const Text("what's your name?",
+                        style: TextStyle(
+                            fontFamily: 'InstrumentSerif',
+                            color: Color(0xFFFAF9F5),
+                            fontSize: 40,
+                            height: 1.05)),
+                    const SizedBox(height: 10),
+                    const Text(
+                        'Btmus will greet you by it. Saved on this device only — change it any time in Settings.',
+                        style: TextStyle(
                             fontFamily: 'Inter',
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w700),
+                            color: Color(0xA8FAF9F5),
+                            fontSize: 14,
+                            height: 1.4)),
+                    const SizedBox(height: 18),
+                    TextField(
+                      key: const ValueKey('first-use-name-field'),
+                      controller: _controller,
+                      autofocus: true,
+                      textCapitalization: TextCapitalization.words,
+                      textInputAction: TextInputAction.done,
+                      maxLength: 40,
+                      onSubmitted: (_) => _save(),
+                      onChanged: (_) => setState(() {}),
+                      style: const TextStyle(
+                          fontFamily: 'Inter',
+                          color: Color(0xFFFAF9F5),
+                          fontSize: 18),
+                      decoration: InputDecoration(
+                        hintText: 'Your name',
+                        hintStyle: const TextStyle(
+                            fontFamily: 'Inter', color: Color(0x66FAF9F5)),
+                        counterText: '',
+                        filled: true,
+                        fillColor: const Color(0x1AFAF9F5),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(18),
+                          borderSide: BorderSide.none,
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 18, vertical: 16),
                       ),
-                      child: const Text('Save my name'),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 52,
+                      child: FilledButton(
+                        key: const ValueKey('first-use-name-save'),
+                        // Always enabled (item 4); _save validates.
+                        // Dimmed only as a hint while the field is empty.
+                        onPressed: _save,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: _controller.text.trim().isEmpty
+                              ? const Color(0xFFD51240).withValues(alpha: 0.45)
+                              : const Color(0xFFD51240),
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(999)),
+                          textStyle: const TextStyle(
+                              fontFamily: 'Inter',
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w700),
+                        ),
+                        child: const Text('Save my name'),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -235,8 +253,7 @@ class YourNameCard extends ConsumerWidget {
                 ],
               ),
             ),
-            const Icon(Icons.edit_rounded,
-                color: Color(0x9EFAF9F5), size: 18),
+            const Icon(Icons.edit_rounded, color: Color(0x9EFAF9F5), size: 18),
           ]),
         ),
       ),
@@ -256,8 +273,8 @@ class YourNameCard extends ConsumerWidget {
           autofocus: true,
           textCapitalization: TextCapitalization.words,
           maxLength: 40,
-          decoration: const InputDecoration(
-              hintText: 'Your name', counterText: ''),
+          decoration:
+              const InputDecoration(hintText: 'Your name', counterText: ''),
           onSubmitted: (v) => Navigator.of(context).pop(v),
         ),
         actions: [

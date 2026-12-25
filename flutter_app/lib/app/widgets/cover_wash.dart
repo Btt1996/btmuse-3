@@ -1,3 +1,4 @@
+import 'package:btmu/app/perf/resource_mode.dart';
 import 'package:btmu/app/sea/cover_colour.dart';
 import 'package:btmu/data/models/track.dart';
 import 'package:flutter/material.dart';
@@ -71,7 +72,7 @@ class CoverWashState extends State<CoverWash> {
   @override
   Widget build(BuildContext context) {
     final bool dark =
-        MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+        Theme.of(context).brightness == Brightness.dark;
     final CoverSeaFamily family = _rgb == null
         ? CoverSeaFamily.deepSea(dark: dark)
         : CoverSeaFamily.derive(_rgb!, dark: dark);
@@ -80,21 +81,26 @@ class CoverWashState extends State<CoverWash> {
     // is one smooth cross-fade, and a system brightness flip inverts
     // through the same fade instead of cutting.
     return IgnorePointer(
-      child: TweenAnimationBuilder<CoverSeaFamily>(
-        tween: _FamilyTween(end: family),
-        duration: const Duration(milliseconds: 700),
-        curve: Curves.easeOutCubic,
-        builder: (_, CoverSeaFamily current, __) => DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              stops: const [0, 0.55, 1],
-              colors: [
-                colour(current.highlight).withValues(alpha: dark ? 0.38 : 0.30),
-                colour(current.base).withValues(alpha: dark ? 0.30 : 0.24),
-                colour(current.deep).withValues(alpha: dark ? 0.42 : 0.18),
-              ],
+      child: ValueListenableBuilder<bool>(
+        valueListenable: BtResourceMode.low,
+        // Item 16: low-resources snaps the wash, no 700ms tween.
+        builder: (_, low, __) => TweenAnimationBuilder<CoverSeaFamily>(
+          tween: _FamilyTween(end: family),
+          duration: low ? Duration.zero : const Duration(milliseconds: 700),
+          curve: Curves.easeOutCubic,
+          builder: (_, CoverSeaFamily current, __) => DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: const [0, 0.55, 1],
+                colors: [
+                  colour(current.highlight)
+                      .withValues(alpha: dark ? 0.38 : 0.30),
+                  colour(current.base).withValues(alpha: dark ? 0.30 : 0.24),
+                  colour(current.deep).withValues(alpha: dark ? 0.42 : 0.18),
+                ],
+              ),
             ),
           ),
         ),

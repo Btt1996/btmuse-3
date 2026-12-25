@@ -218,7 +218,11 @@ class BtFlowPalette {
 
   static BtFlowPalette of(BuildContext context, {BttThemeVariant? variant}) {
     return resolve(
-      brightness: MediaQuery.platformBrightnessOf(context),
+      // Item 18: follow the CHOSEN brightness (dark/light/system
+      // already resolved into the MaterialApp theme), not the raw
+      // platform brightness — a light choice on a dark phone must
+      // still get day buttons.
+      brightness: Theme.of(context).brightness,
       variant: variant ?? currentVariant,
     );
   }

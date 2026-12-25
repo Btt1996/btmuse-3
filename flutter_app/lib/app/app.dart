@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:btmu/app/btt_motion.dart';
+import 'package:btmu/app/perf/resource_mode.dart';
 import 'package:btmu/app/perf/scroll_activity.dart';
 import 'package:btmu/app/providers/app_providers.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
@@ -13,9 +14,9 @@ import 'package:btmu/app/widgets/folding_nav_bar.dart';
 import 'package:btmu/app/sea/living_sea.dart';
 import 'package:btmu/app/shell/opening_lockup.dart';
 import 'package:btmu/app/user_name.dart';
-import 'package:btmu/app/sharbon/sharbon_engine.dart';
-import 'package:btmu/app/sharbon/sharbon_overlay.dart';
-import 'package:btmu/app/sharbon/sharbon_signals.dart';
+import 'package:btmu/app/sharbon/charbon_ink_overlay.dart';
+import 'package:btmu/app/sharbon/sharbon_engine.dart' show SharbonModSettings;
+import 'package:btmu/app/sharbon/sharbon_overlay.dart' show sharbonModSettings;
 import 'package:btmu/core/deep_link.dart';
 import 'package:btmu/data/models/track.dart';
 import 'package:btmu/data/repositories/library_repository.dart';
@@ -24,82 +25,222 @@ import 'package:btmu/features/connect/connect_providers.dart';
 import 'package:btmu/features/home/home_screen.dart';
 import 'package:btmu/features/import_center/import_center_screen.dart';
 import 'package:btmu/features/library/library_screen.dart';
+import 'package:btmu/features/player/full_screen_player.dart';
 import 'package:btmu/features/player/mini_player.dart';
 import 'package:btmu/features/settings/settings_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-class BttMusicApp extends ConsumerWidget {
+class BttMusicApp extends ConsumerStatefulWidget {
   const BttMusicApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<BttMusicApp> createState() => _BttMusicAppState();
+}
+
+class _BttMusicAppState extends ConsumerState<BttMusicApp>
+    with WidgetsBindingObserver {
+  /// Item 1: the header melts into every screen and hides ONLY over
+  /// the fullscreen player. The observer flips this when that sheet
+  /// is the top route.
+  final ValueNotifier<bool> _playerSheetUp = ValueNotifier<bool>(false);
+  late final _ChromeRouteObserver _chromeObserver =
+      _ChromeRouteObserver(_playerSheetUp);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // Item 16/18 shared contract: load persisted choices once.
+    unawaited(BtThemeChoice.load());
+    unawaited(BtResourceMode.load());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _playerSheetUp.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangePlatformBrightness() {
+    // 'system' theme follows the phone live.
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
     // v3.0.5, items 9 + 12: the theme (palette + layout) and the custom
     // font are live state — changing either in Settings rebuilds the app
     // immediately, no restart. applyVariant keeps the BttColors statics
     // (used directly by screens) in sync with the provider.
     final variant = ref.watch(themeVariantProvider);
     final customFontFamily = ref.watch(customFontFamilyProvider);
-    BttColors.applyVariant(variant);
-    return MaterialApp(
-      title: 'Btmus',
-      debugShowCheckedModeBanner: false,
-      theme: BttTheme.buildDarkTheme(
-        variant: variant,
-        customFontFamily: customFontFamily,
-      ),
-      builder: (context, child) {
-        // Btmus 4.0 shell: living sea behind everything, opening lockup
-        // glides to the top corner and stays. Sea dominant follows tab.
-        return Consumer(
-          builder: (context, ref, _) {
-            final tab = ref.watch(currentTabIndexProvider);
-            final page = switch (tab) {
-              BttTab.library => SeaPage.library,
-              BttTab.importCenter => SeaPage.importPage,
-              BttTab.settings => SeaPage.settings,
-              _ => SeaPage.home,
-            };
-            // Sea wiring (2026-12-25): cover dominant colour while a
-            // track is loaded, drift only while playing, whole field
-            // inverted by the SYSTEM brightness (pale muted fluid in
-            // light mode — never bright white/paper).
-            final track = ref.watch(currentTrackProvider).value;
-            final playing = ref.watch(isPlayingProvider).value ?? false;
-            final coverColour = ref.watch(coverColourProvider).value;
-            final brightness = MediaQuery.platformBrightnessOf(context);
-            return Stack(
-              children: [
-                ColoredBox(
-                  color: brightness == Brightness.dark
-                      ? const Color(0xFF0A0A09)
-                      : SeaRecipe.paleBase,
-                ),
-                Positioned.fill(
-                  child: LivingSea(
-                    page: page,
-                    coverColour: coverColour,
-                    hasCurrentTrack: track != null,
-                    playing: playing,
-                    brightness: brightness,
-                  ),
-                ),
-                if (child != null)
-                  Padding(
-                    // Clearance for the bigger corner lockup: logo 44 +
-                    // stepped-down signature ends ~62 below the safe top.
-                    padding: EdgeInsets.only(
-                        top: MediaQuery.paddingOf(context).top + 88),
-                    child: child,
-                  ),
-                const FirstUseNameOverlay(),
-                const OpeningLockup(),
-              ],
+    return ValueListenableBuilder<String>(
+      valueListenable: BtThemeChoice.choice,
+      builder: (context, choice, _) {
+        // Item 18: dark / light / system (system = platform).
+        final brightness = switch (choice) {
+          'light' => Brightness.light,
+          'system' => MediaQuery.platformBrightnessOf(context),
+          _ => Brightness.dark,
+        };
+        BttColors.applyVariant(variant, brightness: brightness);
+        return MaterialApp(
+          title: 'Btmus',
+          debugShowCheckedModeBanner: false,
+          navigatorObservers: [_chromeObserver],
+          theme: BttTheme.buildTheme(
+            variant: variant,
+            customFontFamily: customFontFamily,
+            brightness: brightness,
+          ),
+          builder: (context, child) {
+            // Btmus 4.0 shell: living sea behind everything, opening lockup
+            // glides to the top corner and stays. Sea dominant follows tab.
+            return Consumer(
+              builder: (context, ref, _) {
+                final tab = ref.watch(currentTabIndexProvider);
+                final page = switch (tab) {
+                  BttTab.library => SeaPage.library,
+                  BttTab.importCenter => SeaPage.importPage,
+                  BttTab.settings => SeaPage.settings,
+                  _ => SeaPage.home,
+                };
+                // Sea wiring (2026-12-25): cover dominant colour while a
+                // track is loaded, drift only while playing, whole field
+                // inverted by the SYSTEM brightness (pale muted fluid in
+                // light mode — never bright white/paper).
+                final track = ref.watch(currentTrackProvider).value;
+                final playing = ref.watch(isPlayingProvider).value ?? false;
+                final coverColour = ref.watch(coverColourProvider).value;
+                // Sea follows the CHOSEN brightness (item 18), so light
+                // choice gets the pale sea even on a dark-mode phone.
+                return Stack(
+                  children: [
+                    ColoredBox(
+                      color: brightness == Brightness.dark
+                          ? const Color(0xFF0A0A09)
+                          : SeaRecipe.paleBase,
+                    ),
+                    Positioned.fill(
+                      child: LivingSea(
+                        page: page,
+                        coverColour: coverColour,
+                        hasCurrentTrack: track != null,
+                        playing: playing,
+                        brightness: brightness,
+                      ),
+                    ),
+                    if (child != null)
+                      Padding(
+                        // Clearance for the melted header: logo 40 +
+                        // signature ~14, ends ~60 below the safe top.
+                        padding: EdgeInsets.only(
+                            top: MediaQuery.paddingOf(context).top + 72),
+                        child: child,
+                      ),
+                    const FirstUseNameOverlay(),
+                    // Item 1: always on screen, hidden only over the
+                    // fullscreen player sheet.
+                    ValueListenableBuilder<bool>(
+                      valueListenable: _playerSheetUp,
+                      builder: (context, playerUp, _) => AnimatedOpacity(
+                        opacity: playerUp ? 0.0 : 1.0,
+                        duration: const Duration(milliseconds: 250),
+                        child: IgnorePointer(
+                          ignoring: playerUp,
+                          child: const OpeningLockup(),
+                        ),
+                      ),
+                    ),
+                    // Charbon (items 8+17): above the Navigator so he
+                    // is on TOP inside the fullscreen player too,
+                    // smaller there; hit-test only his body box.
+                    if (ref.watch(sharbonEnabledProvider))
+                      Positioned.fill(
+                        child: ValueListenableBuilder<bool>(
+                          valueListenable: _playerSheetUp,
+                          builder: (context, playerUp, _) {
+                            final target = playerUp ? 0.65 : 1.0;
+                            if (charbonContextScale.value != target) {
+                              WidgetsBinding.instance
+                                  .addPostFrameCallback((_) {
+                                charbonContextScale.value = target;
+                              });
+                            }
+                            return ValueListenableBuilder<SharbonModSettings>(
+                              valueListenable: sharbonModSettings,
+                              builder: (context, charbon, _) =>
+                                  CharbonInkOverlay(
+                                      sizeScale: charbon.sizeScale),
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                );
+              },
             );
           },
+          home: const DeepLinkBootstrap(child: AppShell()),
         );
       },
-      home: const DeepLinkBootstrap(child: AppShell()),
     );
+  }
+}
+
+/// Tracks the route stack so the chrome header can hide over the
+/// fullscreen player only (item 1). The player is pushed as an
+/// unnamed modal sheet by slice B; a route named
+/// 'bt-fullscreen-player' is honoured first, otherwise the sheet's
+/// builder result type decides (widget construction only, guarded).
+class _ChromeRouteObserver extends NavigatorObserver {
+  _ChromeRouteObserver(this.playerSheetUp);
+  final ValueNotifier<bool> playerSheetUp;
+  final List<Route<dynamic>> _stack = [];
+
+  void _sync() {
+    var up = false;
+    if (_stack.isNotEmpty) {
+      final top = _stack.last;
+      if (top.settings.name == 'bt-fullscreen-player') {
+        up = true;
+      } else if (top is ModalBottomSheetRoute) {
+        try {
+          final ctx = top.navigator?.context;
+          if (ctx != null) up = top.builder(ctx) is FullScreenPlayer;
+        } catch (_) {
+          up = false;
+        }
+      }
+    }
+    if (playerSheetUp.value != up) playerSheetUp.value = up;
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _stack.add(route);
+    _sync();
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _stack.remove(route);
+    _sync();
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _stack.remove(route);
+    _sync();
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    if (oldRoute != null) _stack.remove(oldRoute);
+    if (newRoute != null) _stack.add(newRoute);
+    _sync();
   }
 }
 
@@ -287,7 +428,6 @@ class _AppShellState extends ConsumerState<AppShell>
   /// the strip sinks and fades as the pill closes into its circle, and
   /// the circle carries the gradient playback arc.
   final FoldingBarController _folding = FoldingBarController();
-  final SharbonEngine _sharbon = SharbonEngine();
   late final AnimationController _barAnimation;
 
   @override
@@ -336,7 +476,6 @@ class _AppShellState extends ConsumerState<AppShell>
   void dispose() {
     _folding.removeListener(_syncBarAnimation);
     _folding.dispose();
-    _sharbon.dispose();
     _barAnimation.dispose();
     super.dispose();
   }
@@ -363,6 +502,12 @@ class _AppShellState extends ConsumerState<AppShell>
   Widget build(BuildContext context) {
     final tabIdx =
         ref.watch(currentTabIndexProvider).clamp(0, _screens.length - 1);
+    final songPlaying = ref.watch(isPlayingProvider).value ?? false;
+    if (charbonSongPlaying.value != songPlaying) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        charbonSongPlaying.value = songPlaying;
+      });
+    }
 
     // 3.2 Connect push consent from anywhere: one listener around the
     // home scaffold (static guard in the dialog keeps it to one dialog
@@ -383,52 +528,6 @@ class _AppShellState extends ConsumerState<AppShell>
                 children: _screens,
               ),
             ),
-            // Sharbon overlay: real playback/folded state, never blocks UI.
-            if (ref.watch(sharbonEnabledProvider))
-              Positioned.fill(
-                child: AnimatedBuilder(
-                  animation: _barAnimation,
-                  builder: (context, _) {
-                    final handler = ref.watch(audioHandlerProvider);
-                    return StreamBuilder<PlaybackState>(
-                      stream: handler.playbackState,
-                      builder: (context, snap) =>
-                          ValueListenableBuilder<SharbonModSettings>(
-                        valueListenable: sharbonModSettings,
-                        builder: (context, charbon, _) {
-                          _sharbon.applyModSettings(charbon);
-                          return ValueListenableBuilder<int>(
-                            valueListenable: sharbonBusyCount,
-                            builder: (context, busyCount, _) =>
-                                ValueListenableBuilder<int>(
-                              valueListenable: sharbonConnectingCount,
-                              builder: (context, connCount, _) =>
-                                  SharbonOverlay(
-                                busy: busyCount > 0,
-                                connecting: connCount > 0,
-                                engine: _sharbon,
-                                playing: snap.data?.playing ?? false,
-                                hasTrack: handler.currentTrack != null,
-                                folded: _barAnimation.value < 0.5,
-                                size: 76 * charbon.sizeScale,
-                                homePoint: const SharbonPoint(0.84, 0.76),
-                                progress: handler.currentTrack == null
-                                    ? 0
-                                    : btmusPlaybackProgress(
-                                        track: handler.currentTrack!,
-                                        state: snap.data,
-                                        mediaDuration:
-                                            handler.mediaItem.value?.duration,
-                                      ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    );
-                  },
-                ),
-              ),
             // Mini-player + folding bar, one controller. Both stay inside
             // AppShell (below the Navigator) so the Hero artwork morph to
             // FullScreenPlayer keeps working; the mini-player is never
@@ -451,19 +550,13 @@ class _AppShellState extends ConsumerState<AppShell>
                   return Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      ClipRect(
-                        child: Align(
-                          alignment: Alignment.bottomCenter,
-                          heightFactor: t,
-                          child: Opacity(
-                            opacity: ((t - 0.2) / 0.8).clamp(0.0, 1.0),
-                            child: IgnorePointer(
-                              ignoring: t < 0.5,
-                              child: miniPlayer,
-                            ),
-                          ),
-                        ),
-                      ),
+                      // Item 12: the player bar is NOT part of the
+                      // folding navigation — it stays always (while a
+                      // track is loaded), whatever the nav does. Only
+                      // swiping it out stops the music (mini_player,
+                      // slice B); the nav below never swallows that
+                      // gesture.
+                      miniPlayer!,
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         child: _FoldingBarWithProgress(
@@ -512,29 +605,35 @@ class _FoldingBarWithProgress extends ConsumerWidget {
 
   // Pill order v2 Home / Library / (play) / Import / Settings.
   static const _destinations = <FoldingNavDestination>[
+    // Item 12: each tab its own colour identity when selected
+    // (V2 family: deep-sea blue, glide green, MAGO crimson, beige).
     FoldingNavDestination(
       tabIndex: BttTab.home,
       icon: Icons.home_outlined,
       selectedIcon: Icons.home_rounded,
       label: 'Home',
+      identity: Color(0xFF0E5478),
     ),
     FoldingNavDestination(
       tabIndex: BttTab.library,
       icon: Icons.library_music_outlined,
       selectedIcon: Icons.library_music_rounded,
       label: 'Library',
+      identity: Color(0xFF115C33),
     ),
     FoldingNavDestination(
       tabIndex: BttTab.importCenter,
       icon: Icons.download_outlined,
       selectedIcon: Icons.download_rounded,
       label: 'Import',
+      identity: Color(0xFF6D172A),
     ),
     FoldingNavDestination(
       tabIndex: BttTab.settings,
       icon: Icons.wb_sunny_outlined,
       selectedIcon: Icons.wb_sunny_rounded,
       label: 'Settings',
+      identity: Color(0xFFE5E1D6),
     ),
   ];
 

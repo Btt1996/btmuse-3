@@ -26,7 +26,18 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:btmu/app/perf/resource_mode.dart';
 import 'package:btmu/app/theme/btt_theme.dart';
+
+/// Decode-capped cover provider (crash audit 2026-12-25, items
+/// 6/11): BOTH dimensions are capped with [ResizeImagePolicy.fit].
+/// The old cacheWidth-only decode preserved aspect ratio, so a tall
+/// cover (e.g. 500x8000) decoded to cacheWidth x ~16000 — a single
+/// ~70 MB bitmap on the player, per skip. Fit-policy keeps aspect
+/// inside the box, so square covers decode exactly as before.
+ImageProvider bttCoverProvider(ImageProvider base, int capPx) =>
+    ResizeImage(base,
+        width: capPx, height: capPx, policy: ResizeImagePolicy.fit);
 
 /// One liquid-island recipe.
 ///
@@ -247,12 +258,24 @@ class BttArtwork extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Item 16: low-resources halves the decode cap and drops the
+    // blurred shadow. Listening here rebuilds covers on toggle.
+    return ValueListenableBuilder<bool>(
+      valueListenable: BtResourceMode.low,
+      builder: (context, low, _) => _build(context, low: low),
+    );
+  }
+
+  Widget _build(BuildContext context, {required bool low}) {
     final w = width ?? size;
     final h = height ?? size;
     final style = BttArtworkStyle.forSeed(seed ?? artworkPath ?? artworkUrl);
-    // Decode real covers at display size, never full resolution in a list.
-    final cacheWidth =
-        (w * MediaQuery.devicePixelRatioOf(context)).round().clamp(32, 1200);
+    // Decode real covers at display size, never full resolution in a
+    // list; both dimensions capped (see bttCoverProvider).
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final capPx = ((math.max(w, h) * dpr) / (low ? 2 : 1))
+        .round()
+        .clamp(32, low ? 600 : 1200);
 
     Widget generated() => RepaintBoundary(
           child: CustomPaint(
@@ -263,21 +286,21 @@ class BttArtwork extends StatelessWidget {
 
     Widget? real;
     if (artworkPath != null && artworkPath!.isNotEmpty) {
-      real = Image.file(
-        File(artworkPath!),
+      real = Image(
+        image: bttCoverProvider(FileImage(File(artworkPath!)), capPx),
         width: w,
         height: h,
         fit: BoxFit.cover,
-        cacheWidth: cacheWidth,
+        gaplessPlayback: true,
         errorBuilder: (_, __, ___) => generated(),
       );
     } else if (artworkUrl != null && artworkUrl!.startsWith('http')) {
-      real = Image.network(
-        artworkUrl!,
+      real = Image(
+        image: bttCoverProvider(NetworkImage(artworkUrl!), capPx),
         width: w,
         height: h,
         fit: BoxFit.cover,
-        cacheWidth: cacheWidth,
+        gaplessPlayback: true,
         errorBuilder: (_, __, ___) => generated(),
       );
     }
@@ -298,7 +321,8 @@ class BttArtwork extends StatelessWidget {
             ),
           );
 
-    if (!shadow) return SizedBox(width: w, height: h, child: island);
+    // Low-resources: no blurred shadow layer (item 16).
+    if (!shadow || low) return SizedBox(width: w, height: h, child: island);
     return SizedBox(
       width: w,
       height: h,
@@ -412,6 +436,13 @@ class BttArtworkRoom extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: BtResourceMode.low,
+      builder: (context, low, _) => _build(context, low: low),
+    );
+  }
+
+  Widget _build(BuildContext context, {required bool low}) {
     final palette = BttArtworkStyle.forSeed(seed).palette;
 
     Widget liquidRoom() => DecoratedBox(
@@ -462,18 +493,21 @@ class BttArtworkRoom extends StatelessWidget {
         );
 
     Widget? cover;
+    // Both dimensions capped (tall-cover decode blow-up, items 6/11);
+    // low-resources decodes at 32px and skips the blur layer below.
+    final roomCap = low ? 32 : 64;
     if (artworkPath != null && artworkPath!.isNotEmpty) {
-      cover = Image.file(
-        File(artworkPath!),
+      cover = Image(
+        image: bttCoverProvider(FileImage(File(artworkPath!)), roomCap),
         fit: BoxFit.cover,
-        cacheWidth: 64,
+        gaplessPlayback: true,
         errorBuilder: (_, __, ___) => liquidRoom(),
       );
     } else if (artworkUrl != null && artworkUrl!.startsWith('http')) {
-      cover = Image.network(
-        artworkUrl!,
+      cover = Image(
+        image: bttCoverProvider(NetworkImage(artworkUrl!), roomCap),
         fit: BoxFit.cover,
-        cacheWidth: 64,
+        gaplessPlayback: true,
         errorBuilder: (_, __, ___) => liquidRoom(),
       );
     }
@@ -491,13 +525,17 @@ class BttArtworkRoom extends StatelessWidget {
           if (cover != null)
             Opacity(
               opacity: 0.38,
-              child: ImageFiltered(
-                // Small raster only (64 px decode, scaled up) — static,
-                // cached by the RepaintBoundary, never full-res.
-                imageFilter: ui.ImageFilter.blur(
-                    sigmaX: 6, sigmaY: 6, tileMode: TileMode.decal),
-                child: cover,
-              ),
+              // Low-resources: no blur layer at all (item 16); the
+              // 32px decode scaled up is already soft.
+              child: low
+                  ? cover
+                  : ImageFiltered(
+                      // Small raster only (64 px decode, scaled up) —
+                      // static, cached by the RepaintBoundary.
+                      imageFilter: ui.ImageFilter.blur(
+                          sigmaX: 6, sigmaY: 6, tileMode: TileMode.decal),
+                      child: cover,
+                    ),
             ),
           DecoratedBox(
             decoration: BoxDecoration(

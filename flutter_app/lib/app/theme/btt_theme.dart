@@ -95,7 +95,70 @@ class BttColors {
   /// The variant currently applied. [tokens] is its token set.
   static BttThemeVariant currentVariant = BttThemeVariant.signature;
 
-  static BttThemeTokens get tokens => _uiOverride ?? tokensFor(currentVariant);
+  /// Ahmed item 18 (2026-12-25): dark / light / system from the
+  /// top-right sun/moon control. [brightness] is the EFFECTIVE
+  /// brightness after resolving 'system'; the statics below and
+  /// [tokens] already carry the matching palette, so screens reading
+  /// them need no brightness branch of their own.
+  static Brightness brightness = Brightness.dark;
+
+  static bool get isLight => brightness == Brightness.light;
+
+  static BttThemeTokens get tokens {
+    final base = _uiOverride ?? tokensFor(currentVariant);
+    return isLight ? lightTokensFor(base) : base;
+  }
+
+  /// The real light palette (item 18): pale BT sea, never bright
+  /// white/paper (Ahmed hates paper backgrounds). Surfaces are warm
+  /// ivory/beige over the pale sea, ink is deep-sea blue, accents
+  /// deepen to the V2 flow blues/crimson so they keep contrast.
+  /// Mono stays hue-less. Variant layout (radius/density) and the
+  /// Flow button colours carry over unchanged.
+  static BttThemeTokens lightTokensFor(BttThemeTokens t) {
+    final mono = t.variant == BttThemeVariant.mono;
+    return BttThemeTokens(
+      variant: t.variant,
+      bgObsidian: const Color(0xFF84A7C0), // SeaRecipe.paleBase
+      bgElevated: const Color(0xFFEDE6D6),
+      bgCard: const Color(0xE6FAF9F5),
+      bgCardHighlight: const Color(0xFFF3EDDD),
+      borderSubtle: const Color(0x26052138),
+      borderStrong: const Color(0x47052138),
+      accentViolet: mono ? const Color(0xFF404040) : t.flowBlueCurrent,
+      accentMagenta: mono ? const Color(0xFF595959) : t.flowCrimsonBright,
+      accentPink: mono ? const Color(0xFF141413) : t.flowBlueBase,
+      accentGradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: mono
+            ? const [Color(0xFF141413), Color(0xFF404040), Color(0xFF595959)]
+            : [t.flowBlueBase, t.flowBlueCurrentBright, t.flowCrimsonBright],
+      ),
+      glassSurface: const Color(0x33FFFFFF),
+      gold: mono ? const Color(0xFF141413) : t.flowBlueBase,
+      goldDeep: const Color(0xFF5C5546),
+      goldBright: mono ? const Color(0xFF000000) : t.flowBlueDeep,
+      silk: const Color(0xFFB9CFDC),
+      plum: const Color(0xFFDCC7B4),
+      success: const Color(0xFF0E7A52),
+      textPrimary: const Color(0xFF052138),
+      textSecondary: const Color(0xFF144862),
+      textMuted: const Color(0xFF47616F),
+      danger: const Color(0xFFB4232E),
+      warning: const Color(0xFF9A6206),
+      flowBlueDeep: t.flowBlueDeep,
+      flowBlueBase: t.flowBlueBase,
+      flowBlueCurrent: t.flowBlueCurrent,
+      flowBlueCurrentBright: t.flowBlueCurrentBright,
+      flowBeige: t.flowBeige,
+      flowBeigeDeep: t.flowBeigeDeep,
+      flowCrimson: t.flowCrimson,
+      flowCrimsonBright: t.flowCrimsonBright,
+      cardRadius: t.cardRadius,
+      listDensity: t.listDensity,
+    );
+  }
 
   /// 4.2 (item 4): a full UI redesign imported through Import settings
   /// supplies its own complete token set (palette + radius + density).
@@ -147,12 +210,16 @@ class BttColors {
   /// redesign when one is installed). Idempotent and cheap; call it
   /// before the first build and on every theme change, then rebuild the
   /// app (the MaterialApp watches the theme provider).
-  static void applyVariant(BttThemeVariant variant) {
+  static void applyVariant(
+    BttThemeVariant variant, {
+    Brightness brightness = Brightness.dark,
+  }) {
     currentVariant = variant;
+    BttColors.brightness = brightness;
     // Flow buttons resolve their colours from the active variant
     // (bt_flow_tokens.dart), so they re-skin with everything else.
     BtFlowPalette.currentVariant = variant;
-    _applyTokens(_uiOverride ?? tokensFor(variant));
+    _applyTokens(tokens);
   }
 
   /// Card depth: black 40%, blur 24, offset (0, 8). Apply to featured /
@@ -197,13 +264,30 @@ class BttTheme {
   static ThemeData buildDarkTheme({
     BttThemeVariant variant = BttThemeVariant.signature,
     String? customFontFamily,
+  }) =>
+      buildTheme(
+        variant: variant,
+        customFontFamily: customFontFamily,
+        brightness: Brightness.dark,
+      );
+
+  /// Item 18: the same theme in the effective [brightness]. Light is
+  /// the pale-sea palette ([BttColors.lightTokensFor]), not an
+  /// inverted afterthought; callers must also pass the same
+  /// brightness to [BttColors.applyVariant] so the statics match.
+  static ThemeData buildTheme({
+    BttThemeVariant variant = BttThemeVariant.signature,
+    String? customFontFamily,
+    Brightness brightness = Brightness.dark,
   }) {
     final scope = FontScope.current;
     if (customFontFamily == null || scope == FontScope.whole) {
       return _buildScoped(
-          variant: variant, customFontFamily: customFontFamily);
+          variant: variant,
+          customFontFamily: customFontFamily,
+          brightness: brightness);
     }
-    final theme = _buildScoped(variant: variant);
+    final theme = _buildScoped(variant: variant, brightness: brightness);
     final t = theme.textTheme;
     TextStyle? f(TextStyle? style) =>
         style?.copyWith(fontFamily: customFontFamily);
@@ -231,13 +315,21 @@ class BttTheme {
   static ThemeData _buildScoped({
     required BttThemeVariant variant,
     String? customFontFamily,
+    Brightness brightness = Brightness.dark,
   }) {
-    final base = ThemeData.dark().textTheme;
+    final base =
+        (brightness == Brightness.dark ? ThemeData.dark() : ThemeData.light())
+            .textTheme;
     return buildDarkThemeFromTextThemes(
       variant: variant,
+      brightness: brightness,
       bodyTextTheme: base.apply(
         fontFamily: customFontFamily ?? 'Inter',
-        fontFamilyFallback: const ['CupertinoSystemText', 'Roboto', 'sans-serif'],
+        fontFamilyFallback: const [
+          'CupertinoSystemText',
+          'Roboto',
+          'sans-serif'
+        ],
       ),
       displayStyle: customFontFamily != null
           ? TextStyle(
@@ -283,8 +375,13 @@ class BttTheme {
     TextStyle? displayItalicStyle,
     required TextTheme monoTextTheme,
     String? customFontFamily,
+    Brightness brightness = Brightness.dark,
   }) {
-    final tokens = BttColors._uiOverride ?? tokensFor(variant);
+    final rawTokens = BttColors._uiOverride ?? tokensFor(variant);
+    final tokens = brightness == Brightness.light
+        ? BttColors.lightTokensFor(rawTokens)
+        : rawTokens;
+    final light = brightness == Brightness.light;
     // BT Flow button system (Ahmed, 2026-12-25): two-layer blue
     // primary, beige secondary, crimson accent only. The Material
     // button themes below carry it to every screen that still uses
@@ -293,7 +390,7 @@ class BttTheme {
     // system brightness themselves. This ThemeData is the dark-sea
     // theme, so its stock buttons take the dark resolution.
     final flow = BtFlowPalette.resolve(
-      brightness: Brightness.dark,
+      brightness: brightness,
       variant: variant,
       tokenOverride: tokens,
     );
@@ -318,16 +415,16 @@ class BttTheme {
 
     return ThemeData(
       useMaterial3: true,
-      brightness: Brightness.dark,
+      brightness: brightness,
       scaffoldBackgroundColor: Colors.transparent, // living sea behind shell
-      colorScheme: ColorScheme.dark(
+      colorScheme: (light ? ColorScheme.light : ColorScheme.dark)(
         primary: tokens.accentPink,
         secondary: tokens.accentViolet,
         tertiary: tokens.accentMagenta,
         surface: tokens.bgElevated,
         error: tokens.danger,
-        onPrimary: tokens.bgObsidian,
-        onSecondary: tokens.bgObsidian,
+        onPrimary: light ? BtFlowColors.ivory : tokens.bgObsidian,
+        onSecondary: light ? BtFlowColors.ivory : tokens.bgObsidian,
         onSurface: tokens.textPrimary,
       ),
       textTheme: baseText.copyWith(
@@ -455,7 +552,8 @@ class BttTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: ButtonStyle(
-          foregroundColor: WidgetStatePropertyAll(flow.beige),
+          foregroundColor:
+              WidgetStatePropertyAll(light ? flow.blueBase : flow.beige),
           overlayColor:
               WidgetStatePropertyAll(flow.beige.withValues(alpha: 0.14)),
           side: WidgetStatePropertyAll(
@@ -469,7 +567,8 @@ class BttTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: ButtonStyle(
-          foregroundColor: WidgetStatePropertyAll(flow.beige),
+          foregroundColor:
+              WidgetStatePropertyAll(light ? flow.blueBase : flow.beige),
           overlayColor:
               WidgetStatePropertyAll(flow.beige.withValues(alpha: 0.12)),
           textStyle: const WidgetStatePropertyAll(flowButtonText),
@@ -479,9 +578,10 @@ class BttTheme {
       ),
       iconButtonTheme: IconButtonThemeData(
         style: ButtonStyle(
-          foregroundColor: const WidgetStatePropertyAll(BtFlowColors.ivory),
-          overlayColor: WidgetStatePropertyAll(
-              flow.blueCurrent.withValues(alpha: 0.35)),
+          foregroundColor: WidgetStatePropertyAll(
+              light ? const Color(0xFF052138) : BtFlowColors.ivory),
+          overlayColor:
+              WidgetStatePropertyAll(flow.blueCurrent.withValues(alpha: 0.35)),
           minimumSize: const WidgetStatePropertyAll(Size(44, 44)),
         ),
       ),
@@ -506,10 +606,9 @@ class BttTheme {
                 ? flow.selectedInk
                 : flow.segmentInk,
           ),
-          overlayColor: WidgetStatePropertyAll(
-              flow.blueCurrent.withValues(alpha: 0.25)),
-          side: WidgetStatePropertyAll(
-              BorderSide(color: flow.fieldBorder)),
+          overlayColor:
+              WidgetStatePropertyAll(flow.blueCurrent.withValues(alpha: 0.25)),
+          side: WidgetStatePropertyAll(BorderSide(color: flow.fieldBorder)),
           textStyle: const WidgetStatePropertyAll(TextStyle(
             fontFamily: 'Inter',
             fontSize: 13,
@@ -522,10 +621,10 @@ class BttTheme {
       popupMenuTheme: PopupMenuThemeData(
         color: flow.canvas,
         elevation: 8,
-        textStyle: const TextStyle(
+        textStyle: TextStyle(
           fontFamily: 'Inter',
           fontSize: 14,
-          color: BtFlowColors.ivory,
+          color: light ? const Color(0xFF052138) : BtFlowColors.ivory,
         ),
         shape: RoundedRectangleBorder(
           borderRadius: const BorderRadius.only(

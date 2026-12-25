@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../perf/resource_mode.dart';
 import '../perf/scroll_activity.dart';
 import '../theme/bt_flow_tokens.dart';
 import 'cover_colour.dart';
@@ -54,6 +55,7 @@ abstract final class SeaRecipe {
   static const double dominantWeight = 0.52;
   static const double fixedWeight = 0.25;
   static const double accentWeight = 0.18;
+
   /// 5% crimson current. The name stays for the btbg55 recipe tests;
   /// [crimsonWeight] is the same weight under its current name.
   static const double redWeight = 0.05;
@@ -407,7 +409,7 @@ class _LivingSeaState extends State<LivingSea>
   /// target whenever page/cover/track/brightness changes. The morph
   /// starts from the colours visible right now — no jarring cuts.
   void _syncTarget() {
-    if (_reduceMotion) {
+    if (_reduceMotion || _lowResources) {
       _morph.snapToColours(_targetColours());
     } else {
       _morph.retargetColours(_targetColours());
@@ -433,6 +435,17 @@ class _LivingSeaState extends State<LivingSea>
     _syncTicker();
   }
 
+  /// Item 16: low-resources freezes the sea entirely — morph snaps,
+  /// drift stops, ticker off. One static gradient frame remains.
+  bool get _lowResources => BtResourceMode.low.value;
+
+  void _onResourceModeChanged() {
+    if (!mounted) return;
+    if (_lowResources) _morph.snapToColours(_targetColours());
+    _syncTicker();
+    setState(() {});
+  }
+
   ui.FragmentProgram? _program;
   ui.FragmentShader? _shader;
   bool _shaderLoading = false;
@@ -444,6 +457,7 @@ class _LivingSeaState extends State<LivingSea>
     _ticker = createTicker(_onTick);
     WidgetsBinding.instance.addObserver(this);
     bttScrollActive.addListener(_onScrollChanged);
+    BtResourceMode.low.addListener(_onResourceModeChanged);
     if (_shaderReady && !widget.forceFallback) unawaited(_loadShader());
   }
 
@@ -506,6 +520,7 @@ class _LivingSeaState extends State<LivingSea>
     // a colour morph always completes, even paused or scrolling.
     final bool shouldRun = _foreground &&
         !_reduceMotion &&
+        !_lowResources &&
         (_morph.isMorphing || (widget.playing && !_scrollPaused));
     if (shouldRun && !_ticker.isActive) {
       _throttle.reset();
@@ -536,6 +551,7 @@ class _LivingSeaState extends State<LivingSea>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     bttScrollActive.removeListener(_onScrollChanged);
+    BtResourceMode.low.removeListener(_onResourceModeChanged);
     _ticker.dispose();
     _shader?.dispose();
     super.dispose();
@@ -690,8 +706,7 @@ class SeaFallbackPainter extends CustomPainter {
     // crimson droplet. Drift mirrors render.js
     // (sin/cos paths, gentle scale pulse), scaled from 390pt wide.
     final double scale = size.width / 390;
-    final Color deep =
-        deepColour ?? Color.lerp(dominant, Colors.black, 0.45)!;
+    final Color deep = deepColour ?? Color.lerp(dominant, Colors.black, 0.45)!;
     // Pale mode: fixed ivory liquids would glare over a pale field,
     // so they whisper instead; the crimson stays visible, softer.
     final double fixedScale = _pale ? 0.45 : 1.0;
@@ -767,19 +782,22 @@ class SeaFallbackPainter extends CustomPainter {
       final double radius =
           blob.radius * (1 + math.sin(time * 0.4 + blob.phase) * 0.13);
       final Rect blobRect = Rect.fromCircle(center: centre, radius: radius);
+      // Crash/perf audit 2026-12-25 (items 6/11, stability over
+      // richness): NO MaskFilter.blur here. Seven full-screen blurred
+      // blobs repainted at 20fps while playing was the sea's main
+      // GPU/heat cost (each blur is an offscreen pass). The radial
+      // gradient already fades to transparent; widening its falloff
+      // to the rim carries the same softness for free.
       final Paint paint = Paint()
         ..shader = RadialGradient(
           colors: [
             blob.colour.withValues(alpha: blob.alpha),
-            blob.colour.withValues(alpha: blob.alpha * 0.45),
+            blob.colour.withValues(alpha: blob.alpha * 0.5),
+            blob.colour.withValues(alpha: blob.alpha * 0.16),
             blob.colour.withValues(alpha: 0),
           ],
-          stops: const [0, 0.45, 0.72],
-        ).createShader(blobRect)
-        // Design v2 blur(44px) saturate(.72); colours are already
-        // pale/desaturated, so blur alone carries the softness.
-        ..maskFilter =
-            MaskFilter.blur(BlurStyle.normal, math.min(44 * scale, 64));
+          stops: const [0, 0.42, 0.72, 1],
+        ).createShader(blobRect);
       canvas.drawCircle(centre, radius, paint);
     }
 
@@ -802,7 +820,8 @@ class SeaFallbackPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round
         ..strokeWidth = size.shortestSide * 0.045
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 26 * scale)
+        // No mask blur (see blob note above): the linear gradient's
+        // transparent ends dissolve the stream.
         ..shader = LinearGradient(colors: [
           SeaRecipe.crimsonAccent.withValues(alpha: 0),
           SeaRecipe.crimsonAccent.withValues(alpha: _pale ? 0.26 : 0.42),

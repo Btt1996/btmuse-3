@@ -24,4 +24,19 @@ void main() {
     ));
     expect(find.byKey(const ValueKey('bt-lockup-corner')), findsOneWidget);
   });
+
+  testWidgets('lockup never blocks touches to content under it', (t) async {
+    var taps = 0;
+    await t.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: Stack(children: [
+      Center(
+          child: ElevatedButton(
+              onPressed: () => taps++, child: const Text('under'))),
+      const OpeningLockup(),
+    ]))));
+    await t.tap(find.text('under'), warnIfMissed: false);
+    await t.pump();
+    expect(taps, 1);
+  });
 }

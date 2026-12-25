@@ -475,7 +475,7 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                                 children: [
                                   Expanded(
                                     child: Center(
-                                        child: _buildArtwork(track, playing)),
+                                        child: _buildArtwork(track)),
                                   ),
                                   const SizedBox(height: 14),
                                   _buildTitle(context, track, playing),
@@ -569,7 +569,7 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
   /// like a single continuous motion. Playing, Sharbon rests at the
   /// island's lower-right edge; paused, he sleeps small on an ivory
   /// moon overlapping that edge — never a giant disc.
-  Widget _buildArtwork(Track track, bool playing) {
+  Widget _buildArtwork(Track track) {
     // Item 7: cover properly big — it takes the whole slot the column
     // actually gives it (width AND height), never a fixed-formula
     // letterbox. BttArtwork fills with BoxFit.cover and caps decode
@@ -580,12 +580,12 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
         final size = math
             .min(constraints.maxWidth, constraints.maxHeight)
             .clamp(120.0, low ? 420.0 : 560.0);
-        return _buildArtworkSized(track, playing, size);
+        return _buildArtworkSized(track, size);
       },
     );
   }
 
-  Widget _buildArtworkSized(Track track, bool playing, double size) {
+  Widget _buildArtworkSized(Track track, double size) {
     return AnimatedBuilder(
       animation: _artworkAnimations,
       builder: (context, child) {
@@ -635,47 +635,6 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  /// Paused (v2 04): an ivory moon at the island's edge with Sharbon
-  /// asleep across it, small against the cover.
-  Widget _sleepingMoon(double islandSize, {Key? key}) {
-    final moon = islandSize * 0.27;
-    return SizedBox(
-      key: key,
-      width: islandSize * 0.38,
-      height: moon * 1.06,
-      child: Stack(
-        clipBehavior: Clip.none,
-        alignment: Alignment.center,
-        children: [
-          Container(
-            width: moon,
-            height: moon,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: const RadialGradient(
-                center: Alignment(-0.35, -0.4),
-                radius: 1.05,
-                colors: [
-                  Color(0xFFFFFDF6),
-                  Color(0xFFE5E1D6),
-                  Color(0xFFB9B2A2),
-                ],
-                stops: [0, 0.62, 1],
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFFFAF9F5).withValues(alpha: 0.35),
-                  blurRadius: 34,
-                  spreadRadius: 2,
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

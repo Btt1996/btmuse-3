@@ -39,9 +39,15 @@ class ModApplyResult {
 /// with failure isolation: a broken mod is noted/auto-disabled,
 /// core and library keep working.
 class ModRuntime {
-  ModRuntime(this.store, {this.providerStore});
+  ModRuntime(this.store,
+      {this.providerStore, Future<void> Function(AddonSpec)? addonSaver})
+      : addonSaver = addonSaver ?? AddonStore.save;
   final ModStore store;
   final ProviderStore? providerStore;
+
+  /// Persists an imported addon spec. Injectable so unit tests can
+  /// capture the spec without path_provider platform channels.
+  final Future<void> Function(AddonSpec) addonSaver;
 
   final List<ModScreenDef> screens = [];
   final Map<String, String> strings = {};
@@ -263,7 +269,7 @@ class ModRuntime {
           if (spec == null) {
             throw const ModException('Addon module is not a valid addon spec.');
           }
-          await AddonStore.save(spec);
+          await addonSaver(spec);
           applied.add('addon:${spec.id}');
           notes.add('Addon "${spec.name}" added to the Addons menu.');
       }

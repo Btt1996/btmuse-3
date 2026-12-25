@@ -7,6 +7,7 @@ import 'package:archive/archive.dart';
 import 'package:flutter/material.dart' show Color;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:btmu/app/sea/living_sea.dart';
+import 'package:btmu/features/addons/addon_models.dart';
 import 'package:btmu/features/mods/mod_models.dart';
 import 'package:btmu/features/mods/mod_package.dart';
 import 'package:btmu/features/mods/mod_runtime.dart';
@@ -245,9 +246,13 @@ void main() {
     };
     await store.install(ModPackage.validateZip(_zip(files), source: 'a.zip'));
     final mod = (await store.load()).mods.single;
-    final runtime = ModRuntime(store);
+    final saved = <AddonSpec>[];
+    final runtime = ModRuntime(store, addonSaver: (spec) async {
+      saved.add(spec);
+    });
     final result = await runtime.applyAll(mods: [mod], safeMode: false);
     expect(result.applied.join(), contains('addon:my-addon'));
+    expect(saved.map((s) => s.id), ['my-addon']);
   });
 
   test('crash twice auto-disables', () async {

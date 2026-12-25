@@ -1,7 +1,7 @@
 name: btmu
 description: "Btmus 4.2 by Taboubi Ahmed — official BT rebrand. Living sea, Sharbon, your files, Telegram import, playlist match, Connect, Jam, Addons."
 publish_to: "none"
-version: 4.2.0+37
+version: 4.3.0+38
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -41,6 +41,7 @@ flutter:
     - assets/images/
     - assets/icons/
     - assets/sharbon/
+    - assets/charbon_ink/
   shaders:
     - assets/shaders/living_sea.frag
   fonts:
@@ -60,3 +61,7 @@ flutter:
     - family: InstrumentSerif
       fonts:
         - asset: assets/fonts/InstrumentSerif-Regular.ttf
+    # Ahmed 2026-12-25: Plus Jakarta Sans (OFL) for buttons/controls.
+    - family: PlusJakartaSans
+      fonts:
+        - asset: assets/fonts/PlusJakartaSans/PlusJakartaSans.ttf

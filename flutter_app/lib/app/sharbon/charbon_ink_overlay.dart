@@ -197,7 +197,11 @@ class _CharbonInkOverlayState extends State<CharbonInkOverlay>
     BtResourceMode.low.addListener(_onModeChanged);
     charbonContextScale.addListener(_onContextScale);
     _ticker = createTicker(_tick);
-    _start();
+    // First-frame interactivity first (Ahmed 2026-12-25): Charbon's
+    // base64 sheet decode waits until the shell is touchable.
+    Timer(const Duration(seconds: 2), () {
+      if (mounted) _start();
+    });
   }
 
   @override

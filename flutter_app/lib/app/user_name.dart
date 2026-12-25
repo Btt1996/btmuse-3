@@ -98,7 +98,7 @@ class _FirstUseNameOverlayState extends ConsumerState<FirstUseNameOverlay> {
       child: Material(
         type: MaterialType.transparency,
         child: Container(
-          color: const Color(0xB30A0A09),
+          color: const Color(0xFF052138),
           // Item 4: the card is scrollable and bottom-anchored above
           // the keyboard inset, so the save button can never sit
           // hidden under the keyboard (only Enter worked then).
@@ -115,7 +115,7 @@ class _FirstUseNameOverlayState extends ConsumerState<FirstUseNameOverlay> {
                   gradient: const LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [Color(0xF2141413), Color(0xD9141413)],
+                    colors: [Color(0xFF082A45), Color(0xFF052138)],
                   ),
                   borderRadius: BorderRadius.circular(36),
                   border: Border.all(color: const Color(0x2EFAF9F5)),

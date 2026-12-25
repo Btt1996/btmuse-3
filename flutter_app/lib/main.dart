@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
 
@@ -51,6 +52,9 @@ Future<void> main() async {
   // loaders self-guard; the try is belt and braces.
   // Plus Jakarta Sans (buttons) travels as base64 text in the repo
   // (binary cannot snapshot-push); load it via FontLoader, guarded.
+  // Deferred after first frame (Ahmed 2026-12-25 touch death):
+  // base64 font decode must never gate runApp/interactivity.
+  unawaited(() async {
   try {
     final b64 =
         await rootBundle.loadString('ci/fonts/PlusJakartaSans.ttf.b64');
@@ -62,6 +66,7 @@ Future<void> main() async {
   } catch (e) {
     debugPrint('Btmus startup: Plus Jakarta load failed: $e');
   }
+  }());
 
   try {
     await BtResourceMode.load();
@@ -132,6 +137,7 @@ Future<void> main() async {
   // Phase 6 mods apply at startup (theme sea overrides + provider
   // registration/pruning), not only when Settings opens. Guarded: a
   // broken mod store never blocks the app or the library.
+  unawaited(() async {
   try {
     final modStore = await ModStore.open();
     final state = await modStore.load();
@@ -140,6 +146,7 @@ Future<void> main() async {
   } catch (e) {
     debugPrint('Btmus startup: mods apply failed, core unaffected: $e');
   }
+  }());
 
   runApp(
     ProviderScope(

@@ -119,10 +119,8 @@ class _BttMusicAppState extends ConsumerState<BttMusicApp>
                 // choice gets the pale sea even on a dark-mode phone.
                 return Stack(
                   children: [
-                    ColoredBox(
-                      color: brightness == Brightness.dark
-                          ? const Color(0xFF0A0A09)
-                          : SeaRecipe.paleBase,
+                    const Positioned.fill(
+                      child: ColoredBox(color: Color(0xFF052138)),
                     ),
                     Positioned.fill(
                       child: LivingSea(
@@ -141,20 +139,22 @@ class _BttMusicAppState extends ConsumerState<BttMusicApp>
                             top: MediaQuery.paddingOf(context).top + 72),
                         child: child,
                       ),
-                    const FirstUseNameOverlay(),
                     // Item 1: always on screen, hidden only over the
                     // fullscreen player sheet.
                     ValueListenableBuilder<bool>(
                       valueListenable: _playerSheetUp,
-                      builder: (context, playerUp, _) => AnimatedOpacity(
-                        opacity: playerUp ? 0.0 : 1.0,
-                        duration: const Duration(milliseconds: 250),
-                        child: IgnorePointer(
-                          ignoring: playerUp,
+                      builder: (context, playerUp, _) => IgnorePointer(
+                        ignoring: playerUp,
+                        child: Visibility(
+                          visible: !playerUp,
                           child: const OpeningLockup(),
                         ),
                       ),
                     ),
+                    // Onboarding above chrome: nothing may veil or
+                    // block its field/button (Ahmed 2026-12-25 touch
+                    // death). Charbon stays above it, body-box only.
+                    const FirstUseNameOverlay(),
                     // Charbon (items 8+17): above the Navigator so he
                     // is on TOP inside the fullscreen player too,
                     // smaller there; hit-test only his body box.

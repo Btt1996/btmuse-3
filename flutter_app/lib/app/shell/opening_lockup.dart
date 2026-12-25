@@ -139,6 +139,18 @@ class _Lockup extends StatelessWidget {
       height: height,
       width: height * 900 / 431,
       fit: BoxFit.contain,
+      // Logo must never be an empty intro: if the asset ever fails,
+      // draw the BT mark as text in ivory instead of nothing.
+      errorBuilder: (_, __, ___) => Text(
+        'BT',
+        style: TextStyle(
+          fontFamily: 'Inter',
+          fontSize: height * 0.72,
+          fontWeight: FontWeight.w800,
+          color: light ? const Color(0xFF141413) : const Color(0xFFFAF9F5),
+          height: 1,
+        ),
+      ),
     );
   }
 }

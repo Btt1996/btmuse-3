@@ -7,8 +7,6 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:btmu/app/btt_motion.dart';
-import 'package:btmu/app/sharbon/cat_painter.dart';
-import 'package:btmu/app/sharbon/cat_vector.dart';
 import 'package:btmu/app/btt_page_route.dart';
 import 'package:btmu/app/perf/resource_mode.dart';
 import 'package:btmu/app/providers/app_providers.dart';
@@ -1358,8 +1356,6 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
             const thumbRadius = 10.0;
             final trackWidth = (constraints.maxWidth - thumbRadius * 2)
                 .clamp(0.0, double.infinity);
-            final catX = (thumbRadius + trackWidth * progress - 23).clamp(
-                0.0, (constraints.maxWidth - 46).clamp(0.0, double.infinity));
             return SizedBox(
               height: 52,
               child: Stack(
@@ -1647,92 +1643,4 @@ class _StreamDropletThumb extends SliderComponentShape {
             BtFlowColors.blueCurrentBright, progress.clamp(0.0, 1.0))!,
     );
   }
-}
-
-/// BT Dive vector Charbon in the player (Ahmed 2026-12-18: same
-/// animations as BT Dive). Continuous CatAnimator morphs, no sprites,
-/// no bubble/circle — free over the sea.
-class _VectorSharbon extends StatefulWidget {
-  final String mode;
-  final double width;
-  const _VectorSharbon({super.key, required this.mode, required this.width});
-  @override
-  State<_VectorSharbon> createState() => _VectorSharbonState();
-}
-
-class _VectorSharbonState extends State<_VectorSharbon>
-    with SingleTickerProviderStateMixin {
-  final CatAnimator _animator = CatAnimator();
-  late final AnimationController _ticker;
-  Duration _last = Duration.zero;
-
-  @override
-  void initState() {
-    super.initState();
-    _animator.freeze(widget.mode);
-    _ticker =
-        AnimationController(vsync: this, duration: const Duration(days: 1))
-          ..addListener(() {
-            final now = _ticker.lastElapsedDuration ?? Duration.zero;
-            final dt = (now - _last).inMicroseconds / 1e6;
-            _last = now;
-            if (dt > 0 && dt < 0.25) _animator.advance(dt);
-          });
-    BtResourceMode.low.addListener(_syncTicker);
-  }
-
-  /// Item 16/17: low-resources (or reduced motion) = Sharbon holds
-  /// one still pose in the player; no ticker burning frames.
-  void _syncTicker() {
-    if (!mounted) return;
-    final freeze =
-        BtResourceMode.low.value || MediaQuery.disableAnimationsOf(context);
-    if (freeze) {
-      _ticker.stop();
-    } else if (!_ticker.isAnimating) {
-      _last = Duration.zero;
-      _ticker.forward(from: 0);
-    }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncTicker();
-  }
-
-  @override
-  void didUpdateWidget(_VectorSharbon old) {
-    super.didUpdateWidget(old);
-    if (old.mode != widget.mode) _animator.setMode(widget.mode);
-  }
-
-  @override
-  void dispose() {
-    BtResourceMode.low.removeListener(_syncTicker);
-    _ticker.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: _ticker,
-        builder: (context, _) => CustomPaint(
-          size: Size(widget.width, widget.width),
-          painter: CatPainter(_animator.current),
-        ),
-      ),
-    );
-  }
-}
-
-/// Sharbon walking the progress stream: Dive 'working' mode.
-class _WalkingSharbon extends StatelessWidget {
-  final double width;
-  const _WalkingSharbon({required this.width});
-  @override
-  Widget build(BuildContext context) =>
-      _VectorSharbon(mode: 'working', width: width);
 }

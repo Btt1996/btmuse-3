@@ -72,8 +72,10 @@ class _OpeningLockupState extends State<OpeningLockup> {
     final top = safe.top + 6;
     final cornerLeft = safe.left + 14;
     final light = Theme.of(context).brightness == Brightness.light;
-    return Positioned.fill(
-      child: Stack(
+    // Plain Stack, NOT Positioned.fill: caller owns positioning.
+    // Returning Positioned from here broke when wrapped in
+    // IgnorePointer/Visibility (ParentDataWidget -> grey error veil).
+    return Stack(
         children: [
           AnimatedPositioned(
             duration:
@@ -113,7 +115,6 @@ class _OpeningLockupState extends State<OpeningLockup> {
             ),
           ),
         ],
-      ),
     );
   }
 }

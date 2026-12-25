@@ -141,13 +141,21 @@ class _BttMusicAppState extends ConsumerState<BttMusicApp>
                       ),
                     // Item 1: always on screen, hidden only over the
                     // fullscreen player sheet.
+                    // Positioned.fill MUST be the direct Stack child:
+                    // OpeningLockup used to return Positioned.fill
+                    // itself, wrapped here in IgnorePointer/Visibility
+                    // -> ParentDataWidget misuse -> release
+                    // RenderErrorBox pale-grey veil + total touch
+                    // death (Ahmed 2026-12-25, root cause via Gemini).
                     ValueListenableBuilder<bool>(
                       valueListenable: _playerSheetUp,
-                      builder: (context, playerUp, _) => IgnorePointer(
-                        ignoring: playerUp,
-                        child: Visibility(
-                          visible: !playerUp,
-                          child: const OpeningLockup(),
+                      builder: (context, playerUp, _) => Positioned.fill(
+                        child: IgnorePointer(
+                          ignoring: playerUp,
+                          child: Visibility(
+                            visible: !playerUp,
+                            child: const OpeningLockup(),
+                          ),
                         ),
                       ),
                     ),

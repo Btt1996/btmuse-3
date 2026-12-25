@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:btmu/app/app.dart';
 import 'package:btmu/app/perf/resource_mode.dart';
@@ -47,6 +49,20 @@ Future<void> main() async {
   // Item 16 + theme choice: load before the first frame so a
   // low-resources user never pays for one animated frame. Both
   // loaders self-guard; the try is belt and braces.
+  // Plus Jakarta Sans (buttons) travels as base64 text in the repo
+  // (binary cannot snapshot-push); load it via FontLoader, guarded.
+  try {
+    final b64 =
+        await rootBundle.loadString('ci/fonts/PlusJakartaSans.ttf.b64');
+    final loader = FontLoader('PlusJakartaSans')
+      ..addFont(Future.value(ByteData.sublistView(
+          base64Decode(b64.replaceAll(RegExp(r'\s'), '')))));
+    await loader.load();
+    rootBundle.evict('ci/fonts/PlusJakartaSans.ttf.b64');
+  } catch (e) {
+    debugPrint('Btmus startup: Plus Jakarta load failed: $e');
+  }
+
   try {
     await BtResourceMode.load();
     await BtThemeChoice.load();

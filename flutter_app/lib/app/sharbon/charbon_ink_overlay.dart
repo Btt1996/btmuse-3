@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -309,7 +310,18 @@ class _CharbonInkOverlayState extends State<CharbonInkOverlay>
     if (meta == null) return null;
     try {
       final key = 'assets/charbon_ink/$name.png';
-      final bytes = await rootBundle.load(key);
+      // Binary PNGs cannot travel through the text snapshot push, so
+      // the repo carries ci/charbon_ink/*.png.b64; CI may decode them
+      // into assets, otherwise decode the base64 asset at runtime.
+      Uint8List pngBytes;
+      try {
+        pngBytes = (await rootBundle.load(key)).buffer.asUint8List();
+        rootBundle.evict(key);
+      } catch (_) {
+        final b64 = await rootBundle.loadString('ci/charbon_ink/$name.png.b64');
+        pngBytes = base64Decode(b64.replaceAll(RegExp(r'\s'), ''));
+        rootBundle.evict('ci/charbon_ink/$name.png.b64');
+      }
       // Cap decode to what is actually on screen: one frame needs at
       // most _displayW*dpr px; sheet is 8 frames wide. Low mode
       // decodes smaller still. Never decode at native 2880.
@@ -318,12 +330,11 @@ class _CharbonInkOverlayState extends State<CharbonInkOverlay>
           : (_baseW * widget.sizeScale.clamp(0.6, 1.8) * _dpr)
               .clamp(160.0, 300.0);
       final codec = await ui.instantiateImageCodec(
-        bytes.buffer.asUint8List(),
+        pngBytes,
         targetWidth: (frameTarget * 8).round(),
       );
       final image = (await codec.getNextFrame()).image;
       codec.dispose();
-      rootBundle.evict(key); // free the compressed bytes too
       final s = image.width / _sheetW;
       final frames = meta.rawFrames
           .map((r) => Rect.fromLTWH(

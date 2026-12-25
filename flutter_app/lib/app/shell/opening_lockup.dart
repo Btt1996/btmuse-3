@@ -75,32 +75,13 @@ class _OpeningLockupState extends State<OpeningLockup> {
     return Positioned.fill(
       child: Stack(
         children: [
-          if (widget.curtain)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: AnimatedOpacity(
-                  opacity: settled ? 0.0 : 1.0,
-                  duration: reduce
-                      ? Duration.zero
-                      : const Duration(milliseconds: 800),
-                  curve: Curves.easeOutCubic,
-                  // Same ground as the sea behind the shell: the
-                  // curtain melts away, it is not a separate band.
-                  child: ColoredBox(
-                    color: light
-                        ? const Color(0xFF84A7C0)
-                        : const Color(0xFF0A0A09),
-                  ),
-                ),
-              ),
-            ),
           AnimatedPositioned(
             duration:
                 reduce ? Duration.zero : const Duration(milliseconds: 800),
             curve: Curves.easeOutCubic,
-            left: settled ? cornerLeft : size.width / 2 - 130,
-            top: settled ? top : size.height / 2 - 120,
-            width: settled ? 270 : 260,
+            left: settled ? cornerLeft : size.width / 2 - 115,
+            top: settled ? top : size.height / 2 - 55,
+            width: settled ? 120 : 230,
             child: IgnorePointer(
               child: Align(
                 alignment: Alignment.topLeft,
@@ -142,100 +123,22 @@ class _Lockup extends StatelessWidget {
   final bool compact;
   final bool light;
 
-  Color get _ink => light ? const Color(0xFF052138) : const Color(0xFFFAF9F5);
   String get _logo => light
       ? 'assets/images/bt_logo_black.png'
       : 'assets/images/bt_logo_white.png';
 
   @override
   Widget build(BuildContext context) {
-    if (compact) {
-      // Item 1: logo, then "by Taboubi Ahmed ©" small under it INSIDE
-      // the logo frame — 'by' on the beginning line, © on the end
-      // line. No yellow line, no red line, no band: transparent.
-      const logoHeight = 40.0;
-      const frameWidth = logoHeight * 900 / 431; // asset aspect
-      return Column(
-        key: const ValueKey('bt-lockup-corner'),
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Image.asset(_logo, height: logoHeight, width: frameWidth),
-          const SizedBox(height: 2),
-          SizedBox(
-            width: frameWidth,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text.rich(
-                      TextSpan(children: [
-                        TextSpan(
-                          text: 'by ',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w300,
-                            color: _ink.withValues(alpha: 0.75),
-                          ),
-                        ),
-                        const TextSpan(
-                          text: 'Taboubi Ahmed',
-                          style: TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                      ]),
-                      style: TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 9,
-                        letterSpacing: 0.2,
-                        color: _ink,
-                      ),
-                    ),
-                  ),
-                ),
-                Text(
-                  '©',
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 9,
-                    color: _ink.withValues(alpha: 0.75),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      );
-    }
-    return Column(
-      key: const ValueKey('bt-lockup-centre'),
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(28),
-          child: Image.asset('assets/images/btmus_icon.png',
-              width: 104, height: 104),
-        ),
-        const SizedBox(height: 16),
-        Text('by',
-            style: TextStyle(fontFamily: 'Inter', color: _ink, fontSize: 15)),
-        const SizedBox(height: 8),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Image.asset(_logo, height: 34),
-            const SizedBox(width: 10),
-            Text('Taboubi Ahmed',
-                style: TextStyle(
-                    fontFamily: 'Inter',
-                    color: _ink,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700)),
-          ],
-        ),
-      ],
+    // Ahmed 2026-12-25: intro/splash is the BT LOGO ONLY — the real
+    // split-B/bold-T mark, no typed BT, no by-line text, no icon.
+    // Compact corner keeps the same mark, smaller.
+    final height = compact ? 40.0 : 110.0;
+    return Image.asset(
+      _logo,
+      key: ValueKey(compact ? 'bt-lockup-corner' : 'bt-lockup-centre'),
+      height: height,
+      width: height * 900 / 431,
+      fit: BoxFit.contain,
     );
   }
 }

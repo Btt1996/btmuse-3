@@ -78,13 +78,14 @@ class _BttMusicAppState extends ConsumerState<BttMusicApp>
     final customFontFamily = ref.watch(customFontFamilyProvider);
     return ValueListenableBuilder<String>(
       valueListenable: BtThemeChoice.choice,
-      builder: (context, choice, _) {
-        // Item 18: dark / light / system (system = platform).
-        final brightness = switch (choice) {
-          'light' => Brightness.light,
-          'system' => MediaQuery.platformBrightnessOf(context),
-          _ => Brightness.dark,
-        };
+      builder: (context, _, __) {
+        // Item 18 choice is stored, but light/system are SAFELY
+        // GATED to deep-sea dark for now (Ahmed device test
+        // 2026-12-25: pale sea + ivory ink = washed-out unreadable
+        // Home). The app must always open readable deep-sea,
+        // whatever the phone's system brightness. Ungate only
+        // after every screen's ink is audited for light contrast.
+        const brightness = Brightness.dark;
         BttColors.applyVariant(variant, brightness: brightness);
         return MaterialApp(
           title: 'Btmus',

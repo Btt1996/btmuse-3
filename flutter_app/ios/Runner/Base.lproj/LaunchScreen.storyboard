@@ -18,29 +18,10 @@
                         <rect key="frame" x="0.0" y="0.0" width="414" height="896"/>
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                         <subviews>
-                            <!-- Btmus V2 identity splash (Ahmed item 3, 2026-12-25):
-                                 deep-sea field #052138, ivory BT mark as drawn text,
-                                 signature beneath. No image asset, no old gradient logo. -->
-                            <label opaque="NO" userInteractionEnabled="NO" contentMode="left" horizontalHuggingPriority="251" verticalHuggingPriority="251" text="BT" textAlignment="center" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="BTm-ark-001">
-                                <rect key="frame" x="147" y="398" width="120" height="72"/>
-                                <fontDescription key="fontDescription" type="system" weight="heavy" pointSize="64"/>
-                                <color key="textColor" red="0.9804" green="0.9765" blue="0.9608" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
-                                <nil key="highlightedColor"/>
-                            </label>
-                            <label opaque="NO" userInteractionEnabled="NO" contentMode="left" horizontalHuggingPriority="251" verticalHuggingPriority="251" text="by Taboubi Ahmed ©" textAlignment="center" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="BTs-ign-001">
-                                <rect key="frame" x="117" y="478" width="180" height="20"/>
-                                <fontDescription key="fontDescription" type="system" weight="semibold" pointSize="13"/>
-                                <color key="textColor" red="0.9804" green="0.9765" blue="0.9608" alpha="0.75" colorSpace="custom" customColorSpace="sRGB"/>
-                                <nil key="highlightedColor"/>
-                            </label>
+                            <!-- Logo-only splash: deep-sea field; the real BT logo mark is shown by the Flutter opening (no typed BT, no by-line). -->
                         </subviews>
                         <color key="backgroundColor" red="0.0196" green="0.1294" blue="0.2196" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
-                        <constraints>
-                            <constraint firstItem="BTm-ark-001" firstAttribute="centerX" secondItem="Ze5-6b-2t3" secondAttribute="centerX" id="bt-cx"/>
-                            <constraint firstItem="BTm-ark-001" firstAttribute="centerY" secondItem="Ze5-6b-2t3" secondAttribute="centerY" constant="-24" id="bt-cy"/>
-                            <constraint firstItem="BTs-ign-001" firstAttribute="centerX" secondItem="Ze5-6b-2t3" secondAttribute="centerX" id="sig-cx"/>
-                            <constraint firstItem="BTs-ign-001" firstAttribute="top" secondItem="BTm-ark-001" secondAttribute="bottom" constant="6" id="sig-top"/>
-                        </constraints>
+                        
                     </view>
                 </viewController>
                 <placeholder placeholderIdentifier="IBFirstResponder" id="iYj-Kq-Ea1" userLabel="First Responder" sceneMemberID="firstResponder"/>

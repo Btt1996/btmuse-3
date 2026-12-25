@@ -92,6 +92,8 @@ class MiniPlayer extends ConsumerWidget {
                   routeSettings:
                       const RouteSettings(name: 'bt-fullscreen-player'),
                   isScrollControlled: true,
+                  useSafeArea: false,
+                  constraints: const BoxConstraints(maxHeight: double.infinity),
                   backgroundColor: Colors.transparent,
                   // The fullscreen player owns the dismiss gesture itself
                   // (spring snap-back / fling-out); the sheet's native drag
@@ -104,7 +106,17 @@ class MiniPlayer extends ConsumerWidget {
                 margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                // Nearly opaque (U5): card text must not show through.
                 decoration: btGlassDecoration(radius: 28).copyWith(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color(0xF7052138),
+                      Color(0xFA082A45),
+                      Color(0xF26D172A),
+                    ],
+                  ),
                   border: Border.all(
                       color: BtFlowColors.beige.withValues(alpha: 0.45)),
                 ),

@@ -83,7 +83,7 @@ class _OpeningLockupState extends State<OpeningLockup> {
             curve: Curves.easeOutCubic,
             left: settled ? cornerLeft : size.width / 2 - 115,
             top: settled ? top : size.height / 2 - 55,
-            width: settled ? 120 : 230,
+            width: settled ? 96 : 230,
             child: IgnorePointer(
               child: Align(
                 alignment: Alignment.topLeft,
@@ -134,7 +134,7 @@ class _Lockup extends StatelessWidget {
     // split-B/bold-T mark, no typed BT, no by-line text, no icon.
     // Compact corner keeps the same mark, smaller.
     final height = compact ? 40.0 : 110.0;
-    return Image.asset(
+    final logo = Image.asset(
       _logo,
       key: ValueKey(compact ? 'bt-lockup-corner' : 'bt-lockup-centre'),
       height: height,
@@ -151,6 +151,38 @@ class _Lockup extends StatelessWidget {
           color: light ? const Color(0xFF141413) : const Color(0xFFFAF9F5),
           height: 1,
         ),
+      ),
+    );
+    if (!compact) return logo; // intro: BT logo ONLY
+    // Corner (U9/U14): "Taboubi Ahmed" small under BT, exactly the
+    // logo's width, integrated — no band, no separate area.
+    final w = height * 900 / 431;
+    return SizedBox(
+      width: w,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          logo,
+          const SizedBox(height: 2),
+          FittedBox(
+            fit: BoxFit.fitWidth,
+            child: Text(
+              'Taboubi Ahmed',
+              maxLines: 1,
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.4,
+                decoration: TextDecoration.none,
+                color: light
+                    ? const Color(0xFF141413)
+                    : const Color(0xFFFAF9F5),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -191,8 +223,8 @@ class _TopRightControlsState extends State<_TopRightControls> {
   void _syncRamTimer() {
     _ramTimer?.cancel();
     _ramTimer = null;
+    _readRss(); // always one read: chip must never sit at — MB (U3)
     if (BtResourceMode.low.value) return;
-    _readRss();
     _ramTimer = Timer.periodic(
       const Duration(seconds: 3),
       (_) => _readRss(),
@@ -305,9 +337,14 @@ class _TopRightControlsState extends State<_TopRightControls> {
                   borderRadius: BorderRadius.circular(999),
                   child: Padding(
                     padding: const EdgeInsets.all(9),
-                    child: CustomPaint(
-                      size: const Size(22, 22),
-                      painter: _ChromeIconPainter(kind: kind, color: _ink),
+                    child: Icon(
+                      switch (kind) {
+                        _ChromeIconKind.sun => Icons.light_mode_rounded,
+                        _ChromeIconKind.system => Icons.contrast_rounded,
+                        _ => Icons.dark_mode_rounded,
+                      },
+                      size: 23,
+                      color: _ink,
                     ),
                   ),
                 ),
@@ -326,11 +363,7 @@ class _TopRightControlsState extends State<_TopRightControls> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      CustomPaint(
-                        size: const Size(20, 20),
-                        painter: _ChromeIconPainter(
-                            kind: _ChromeIconKind.ram, color: _ink),
-                      ),
+                      Icon(Icons.memory_rounded, size: 20, color: _ink),
                       const SizedBox(width: 5),
                       Text(
                         _ramLabel,
@@ -338,6 +371,7 @@ class _TopRightControlsState extends State<_TopRightControls> {
                           fontFamily: 'Inter',
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
+                          decoration: TextDecoration.none,
                           color: _ink.withValues(alpha: 0.9),
                         ),
                       ),

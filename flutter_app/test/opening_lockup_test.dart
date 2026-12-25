@@ -10,11 +10,13 @@ void main() {
             body: Stack(
                 children: [Positioned.fill(child: OpeningLockup())]))));
     expect(find.byKey(const ValueKey('bt-lockup-centre')), findsOneWidget);
+    // Intro: BT logo ONLY, no by-line.
+    expect(find.textContaining('Taboubi Ahmed'), findsNothing);
     await t.pump(const Duration(milliseconds: 400));
     await t.pump(const Duration(milliseconds: 900));
     expect(find.byKey(const ValueKey('bt-lockup-corner')), findsOneWidget);
-    // Ahmed 2026-12-25: logo only — no by-line, no typed BT.
-    expect(find.textContaining('Taboubi Ahmed'), findsNothing);
+    // Corner (U9/U14): Taboubi Ahmed small under BT, logo width.
+    expect(find.textContaining('Taboubi Ahmed'), findsOneWidget);
     expect(find.byType(Image), findsOneWidget);
   });
 

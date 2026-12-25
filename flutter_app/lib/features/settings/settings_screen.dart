@@ -67,7 +67,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        automaticallyImplyLeading: Navigator.of(context).canPop(),
+        toolbarHeight: 0,
+        automaticallyImplyLeading: false,
       ),
       body: ListView(
         controller: _scrollController,

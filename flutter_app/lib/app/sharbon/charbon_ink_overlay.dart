@@ -99,6 +99,7 @@ enum _Phase {
   leaveBottom,
   leaveTop, // walk clip, climbing off the top edge
   peek, // head-only hide-and-seek at an edge (sit_idle, slow)
+  held, // dragged by Ahmed: resisting/upset (angry clip)
   gone,
 }
 
@@ -129,6 +130,7 @@ const _clipFor = <_Phase, String>{
   _Phase.leaveBottom: 'leave_bottom',
   _Phase.leaveTop: 'walk',
   _Phase.peek: 'sit_idle',
+  _Phase.held: 'angry_hold',
 };
 
 class _CharbonInkOverlayState extends State<CharbonInkOverlay>
@@ -189,6 +191,57 @@ class _CharbonInkOverlayState extends State<CharbonInkOverlay>
   double get _minAnchorY => _screen.height * 0.16;
   double get _maxAnchorY => _screen.height * 0.985;
   double get _anchorY => _pos.dy + _displayH * (276 / 300);
+
+  // U12 zones, exact from Ahmed's marked screenshot 2026-12-25:
+  // RED = perimeter frame lane just inside the edges (top under
+  // header, left/right edges, bottom above mini-player), walk ONLY
+  // there; BLACK hatched = entire central content, never walk
+  // there; BLUE circles = rest/stop corners.
+  Offset get _centre => Offset(_pos.dx + _displayW / 2, _anchorY);
+  bool get _inBlackZone {
+    if (_screen == Size.zero) return false;
+    final c = _centre;
+    return c.dx > _screen.width * 0.13 &&
+        c.dx < _screen.width * 0.89 &&
+        c.dy > _screen.height * 0.15 &&
+        c.dy < _screen.height * 0.79;
+  }
+
+  bool get _inRestZone {
+    if (_screen == Size.zero) return false;
+    final c = _centre;
+    final r = _screen.width * 0.24;
+    for (final corner in [
+      Offset(_screen.width * 0.07, _screen.height * 0.13),
+      Offset(_screen.width * 0.93, _screen.height * 0.15),
+      Offset(_screen.width * 0.13, _screen.height * 0.78),
+      Offset(_screen.width * 0.90, _screen.height * 0.78),
+      Offset(_screen.width * 0.97, _screen.height * 0.91),
+    ]) {
+      if ((c - corner).distance <= r) return true;
+    }
+    return false;
+  }
+
+  /// Steer out of the black zone toward the nearest perimeter lane.
+  void _steerOutOfBlack() {
+    if (!_inBlackZone) return;
+    final c = _centre;
+    final dl = c.dx - _screen.width * 0.13;
+    final dr = _screen.width * 0.89 - c.dx;
+    final dtp = c.dy - _screen.height * 0.15;
+    final db = _screen.height * 0.79 - c.dy;
+    final m = [dl, dr, dtp, db].reduce(math.min);
+    _vel = m == dl
+        ? const Offset(-1, 0.1)
+        : m == dr
+            ? const Offset(1, 0.1)
+            : m == dtp
+                ? Offset(_facingRight ? 0.3 : -0.3, -1)
+                : Offset(_facingRight ? 0.3 : -0.3, 1);
+    final l = _vel.distance;
+    if (l > 0) _vel = _vel / l;
+  }
 
   @override
   void initState() {
@@ -511,7 +564,7 @@ class _CharbonInkOverlayState extends State<CharbonInkOverlay>
     final r = _rand.nextDouble();
     if (playing && r < 0.18) {
       _startJump();
-    } else if (r < 0.55) {
+    } else if (r < 0.55 && _inRestZone) {
       unawaited(_activate(_Phase.walkToSit));
     } else if (r < 0.72) {
       _startFlee(); // heads for an edge, leaves, returns elsewhere
@@ -623,6 +676,7 @@ class _CharbonInkOverlayState extends State<CharbonInkOverlay>
       case _Phase.leaveBottom:
       case _Phase.leaveTop:
       case _Phase.fleeWalk:
+      case _Phase.held:
         break; // already reacting / leaving
       case _Phase.peek:
         _enter(from: _peekEdge); // caught! darts in
@@ -732,6 +786,7 @@ class _CharbonInkOverlayState extends State<CharbonInkOverlay>
                 _pos.dx, _maxAnchorY - _displayH * (276 / 300));
             _vel = Offset(_vel.dx, -_vel.dy.abs());
           }
+          _steerOutOfBlack(); // U12: never walk the black centre
           _headingTimer += dt;
           if (_headingTimer > 2.5 + _rand.nextDouble() * 2.5) {
             _headingTimer = 0;
@@ -779,6 +834,8 @@ class _CharbonInkOverlayState extends State<CharbonInkOverlay>
             _goGone(minDelay: 3, span: 6);
           }
         }
+      case _Phase.held:
+        break; // drag owns pos/tilt (U13)
       default:
         _tilt = 0;
         _bobDy = 0;
@@ -886,6 +943,8 @@ class _CharbonInkOverlayState extends State<CharbonInkOverlay>
         _goGone();
       case _Phase.peek:
         _frame = 0;
+      case _Phase.held:
+        _frame = 0;
       case _Phase.gone:
       case _Phase.walk:
       case _Phase.fleeWalk:
@@ -941,6 +1000,38 @@ class _CharbonInkOverlayState extends State<CharbonInkOverlay>
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: _onTap,
+                    // U13: drag him — resisting/upset while held,
+                    // escapes off-screen wherever he is put down.
+                    onPanStart: (_) {
+                      if (_frozen || _loading) return;
+                      _jumpDy = 0;
+                      _bobDy = 0;
+                      _tilt = 0.18;
+                      unawaited(_activate(_Phase.held));
+                      if (mounted) setState(() {});
+                    },
+                    onPanUpdate: (d) {
+                      if (_phase != _Phase.held) return;
+                      // Resistance: he lags against the drag and
+                      // leans away, upset.
+                      _pos += d.delta * 0.82;
+                      _tilt = (-d.delta.dx * 0.02).clamp(-0.35, 0.35);
+                      if (d.delta.dx.abs() > 0.5) {
+                        _facingRight = d.delta.dx < 0;
+                      }
+                      _clampPos();
+                      if (mounted) setState(() {});
+                    },
+                    onPanEnd: (_) {
+                      if (_phase != _Phase.held) return;
+                      _tilt = 0;
+                      _startFlee(); // put down -> escape + reappear
+                    },
+                    onPanCancel: () {
+                      if (_phase != _Phase.held) return;
+                      _tilt = 0;
+                      _startFlee();
+                    },
                     child: const SizedBox.expand(),
                   ),
                 ),

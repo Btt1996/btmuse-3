@@ -131,7 +131,7 @@ class HomeScreen extends ConsumerWidget {
     return SeaBackground(
       child: Theme(
         data: homeTheme,
-        child: SafeArea(
+        child: SafeArea(top: false,
           bottom: false,
           child: CustomScrollView(
             // A swipe always registers, even when the sea is short.

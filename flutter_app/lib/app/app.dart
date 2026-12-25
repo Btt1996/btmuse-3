@@ -131,14 +131,11 @@ class _BttMusicAppState extends ConsumerState<BttMusicApp>
                         brightness: brightness,
                       ),
                     ),
-                    if (child != null)
-                      Padding(
-                        // Clearance for the melted header: logo 40 +
-                        // signature ~14, ends ~60 below the safe top.
-                        padding: EdgeInsets.only(
-                            top: MediaQuery.paddingOf(context).top + 72),
-                        child: child,
-                      ),
+                    // NO clearance padding here: padding the Navigator
+                    // inset every route/sheet (player top band U6,
+                    // empty top field U1). Clearance lives in
+                    // AppShell around the tab screens only.
+                    if (child != null) child,
                     // Item 1: always on screen, hidden only over the
                     // fullscreen player sheet.
                     // Positioned.fill MUST be the direct Stack child:
@@ -532,9 +529,15 @@ class _AppShellState extends ConsumerState<AppShell>
                 noteScrollNotification(n);
                 return handleFoldingBarScroll(_folding, n);
               },
-              child: IndexedStack(
-                index: tabIdx,
-                children: _screens,
+              child: Padding(
+                // Melted-header clearance for tab screens only:
+                // logo 40 + byline ~12 ends ~58 below safe top.
+                padding: EdgeInsets.only(
+                    top: MediaQuery.paddingOf(context).top + 58),
+                child: IndexedStack(
+                  index: tabIdx,
+                  children: _screens,
+                ),
               ),
             ),
             // Mini-player + folding bar, one controller. Both stay inside

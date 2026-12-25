@@ -176,10 +176,12 @@ class _ImportCenterScreenState extends ConsumerState<ImportCenterScreen> {
     final text = Theme.of(context).textTheme;
     return Scaffold(
       backgroundColor: Colors.transparent,
+      // No AppBar: transparent bar added 56px dead top field (U1/U2).
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        automaticallyImplyLeading: Navigator.of(context).canPop(),
+        toolbarHeight: 0,
+        automaticallyImplyLeading: false,
       ),
       body: ListView(
         // Always scrollable: the cards fit most screens, and a swipe
@@ -229,7 +231,7 @@ class _ImportCenterScreenState extends ConsumerState<ImportCenterScreen> {
             subtitle: 'Your Telegram bot — connect once, '
                 'it stays as an extension',
             trailing: V2Pill(_providerConnected ? 'CONNECTED' : 'CONNECT'),
-            indent: 24,
+            indent: 0,
             onTap: () => _push(const TelegramScreen()),
           )),
           const SizedBox(height: 13),
@@ -240,7 +242,7 @@ class _ImportCenterScreenState extends ConsumerState<ImportCenterScreen> {
             title: 'YouTube',
             subtitle: 'Put a song, get it — many provider options',
             chevron: true,
-            indent: 24,
+            indent: 0,
             onTap: () => _push(const YoutubeImportScreen()),
           )),
           const SizedBox(height: 13),
@@ -251,7 +253,7 @@ class _ImportCenterScreenState extends ConsumerState<ImportCenterScreen> {
             title: 'Playlist file or link',
             subtitle: 'M3U / M3U8 auto-detected · play, download if not live',
             chevron: true,
-            indent: 24,
+            indent: 0,
             onTap: () => _push(const PlaylistImportScreen()),
           )),
           const SizedBox(height: 13),
@@ -282,7 +284,7 @@ class _ImportCenterScreenState extends ConsumerState<ImportCenterScreen> {
             title: 'My own video',
             subtitle: 'The file from your own channel, kept on this phone',
             chevron: true,
-            indent: 24,
+            indent: 0,
             onTap: () => _push(const MyOwnVideoScreen()),
           )),
           const SizedBox(height: 13),
@@ -545,7 +547,7 @@ class V2Card extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(28),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
             decoration: v2Glass(),
             child: Row(
               children: [

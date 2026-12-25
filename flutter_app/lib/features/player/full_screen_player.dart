@@ -487,11 +487,13 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                                   Row(
                                     children: [
                                       Flexible(
+                                        flex: 3,
                                         child: _buildVolumePill(
                                             context, audioSettings),
                                       ),
                                       const SizedBox(width: 12),
                                       Flexible(
+                                        flex: 2,
                                         child: Align(
                                           alignment: Alignment.centerRight,
                                           child: _buildLyricsPill(context),
@@ -633,29 +635,6 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                 ),
               ),
             ),
-            Positioned(
-              right: -size * 0.07,
-              bottom: -size * 0.05,
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 350),
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
-                transitionBuilder: (child, animation) => FadeTransition(
-                  opacity: animation,
-                  child: ScaleTransition(
-                    scale:
-                        Tween<double>(begin: 0.92, end: 1).animate(animation),
-                    child: child,
-                  ),
-                ),
-                child: playing
-                    ? _VectorSharbon(
-                        mode: 'rest',
-                        width: size * 0.40,
-                        key: const ValueKey('rest'))
-                    : _sleepingMoon(size, key: const ValueKey('sleep')),
-              ),
-            ),
           ],
         ),
       ),
@@ -697,10 +676,6 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                 ),
               ],
             ),
-          ),
-          Positioned(
-            bottom: moon * 0.16,
-            child: _VectorSharbon(mode: 'sleep', width: islandSize * 0.44),
           ),
         ],
       ),
@@ -784,6 +759,7 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
       icon: percent == 0 ? Icons.volume_off_rounded : Icons.volume_up_rounded,
       expanded: _volumeLineOpen,
       compact: true,
+      expand: true,
       semanticLabel: 'Volume, $percent percent',
       onPressed: () => setState(() {
         _volumeLineOpen = !_volumeLineOpen;
@@ -1041,7 +1017,7 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
           children: [
             Icon(Icons.tune_rounded, size: 24, color: ivory),
             SizedBox(width: 12),
-            Flexible(
+            Expanded(
               child: Text(
               'Player options',
               maxLines: 1,
@@ -1054,7 +1030,6 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
               ),
               ),
             ),
-            Spacer(),
             Icon(Icons.keyboard_arrow_up_rounded, size: 26, color: ivory),
           ],
         ),
@@ -1434,12 +1409,8 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer>
                       ),
                     ),
                   ),
-                  if (playing)
-                    Positioned(
-                      left: catX,
-                      bottom: 15,
-                      child: const _WalkingSharbon(width: 54),
-                    ),
+                  // U11: ONE Charbon in player — the global ink
+                  // overlay. No artwork/seek duplicate cats.
                   Positioned(
                     left: 0,
                     right: 0,

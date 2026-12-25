@@ -327,7 +327,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     if (segment == 'Playlists') {
       // Playlists keeps its own list and actions inside Library.
       return SeaBackground(
-        child: SafeArea(
+        child: SafeArea(top: false,
           bottom: false,
           child: Column(
             children: [
@@ -348,7 +348,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       initialData: handler.currentTrack,
       builder: (context, snap) {
         return SeaBackground(
-          child: SafeArea(
+          child: SafeArea(top: false,
             bottom: false,
             child: Stack(
               children: [

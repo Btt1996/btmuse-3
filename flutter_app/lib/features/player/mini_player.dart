@@ -148,7 +148,7 @@ class MiniPlayer extends ConsumerWidget {
                               ? Icons.pause_rounded
                               : Icons.play_arrow_rounded,
                           tooltip: playing ? 'Pause' : 'Play',
-                          onTap: () {
+                          onPressed: () {
                             HapticFeedback.lightImpact();
                             if (playing) {
                               handler.pause();

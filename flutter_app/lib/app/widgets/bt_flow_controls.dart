@@ -730,7 +730,7 @@ class BtFlowSelectButton extends StatelessWidget {
         children: [
           if (icon != null) ...[
             _FlowIcon(
-                icon: icon,
+                icon: icon!,
                 size: compact ? 16 : 18,
                 color: ink,
                 pressed: pressed),
